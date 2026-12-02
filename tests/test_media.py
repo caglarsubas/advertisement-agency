@@ -115,7 +115,7 @@ def test_approved_imports_tv_stems_and_actual_audio(tmp_path):
     doc["assets"] = [
         {"id": "v", "name": "video.mp4", "media_type": "video/mp4"},
         {"id": "i", "name": "frame.png", "media_type": "image/png"},
-        {"id": "a", "name": "voice.wav", "media_type": "audio/wav"},
+        {"id": "a", "name": "Edited voice take", "media_type": "audio/wav"},
     ]
     doc["timeline"]["tracks"] = [
         {
@@ -164,6 +164,8 @@ def test_approved_imports_tv_stems_and_actual_audio(tmp_path):
         export = json.loads(z.read("project.json"))
         for asset in export["assets"]:
             assert z.read(asset["url"]) == paths[asset["id"]].read_bytes()
+            if asset["id"] == "a":
+                assert asset["url"].endswith(".wav")
         assert all(z.read(k) is not None for k in json.loads(z.read("checksums.json")))
 
 
@@ -376,3 +378,52 @@ def test_external_signing_when_configured(tmp_path):
     ffmpeg("-f", "lavfi", "-i", "color=black:s=64x64:d=1", "-c:v", "libx264", video)
     result = sign_delivery(video, tmp_path, 42, [], includes_generated=True)
     assert result["asset_hash_verified"] and result["claim_signature_verified"]
+
+
+def test_video_take_review_checks_encoded_coverage_and_hd_frames(tmp_path):
+    doc = studio_project()
+    doc["shots"] = [dict(id="cup", title="Lift the cup", duration=1, voiceover={})]
+    settings = dict(fps=24, preview_height=720, require_video_takes=True)
+    with pytest.raises(ValueError, match="needs a video take"):
+        render_project(
+            doc, {}, tmp_path / "storyboard", "en", "16:9", "preview", settings
+        )
+    plate = tmp_path / "cup.png"
+    Image.new("RGB", (160, 90), "brown").save(plate)
+    shot = doc["shots"][0]
+    shot.update(asset_id="a", camera_move="push-in")
+    doc["assets"] = [dict(id="a", name="cup.png", media_type="image/png")]
+    with pytest.raises(ValueError, match="needs a video take"):
+        render_project(
+            doc, {"a": plate}, tmp_path / "still", "en", "16:9", "preview", settings
+        )
+    # Audio lasts longer than the picture. Checking the container duration would pass this by mistake.
+    take = tmp_path / "coffee.mp4"
+    ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=160x90:r=24:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo:d=2",
+        "-c:v",
+        "libx264",
+        "-c:a",
+        "aac",
+        take,
+    )
+    doc["assets"] = [dict(id="a", name="coffee.mp4", media_type="video/mp4")]
+    shot["source_start"] = 0.5
+    with pytest.raises(ValueError, match="longer video take"):
+        render_project(
+            doc, {"a": take}, tmp_path / "short", "en", "9:16", "preview", settings
+        )
+    shot["duration"] = 0.5
+    out = tmp_path / "full"
+    outputs = render_project(doc, {"a": take}, out, "en", "9:16", "preview", settings)
+    manifest = json.loads((out / outputs["manifest"]).read_text())
+    assert manifest["size"] == [720, 1280]
+    assert manifest["shots"][0]["held_frames"] == 0
+    assert manifest["probe"]["streams"][0]["nb_frames"] == "12"

@@ -311,8 +311,8 @@ export default function App() {
                       production.
                     </h2>
                     <p>
-                      Start with a brief or open the product advertisement
-                      template to work through a complete shot list.
+                      Start with a blank brief, a product shoot or a morning
+                      at a neighborhood café.
                     </p>
                     <button className="primary" onClick={() => nav("Create")}>
                       Create a project <ArrowRight size={17} />
@@ -379,7 +379,7 @@ function Create({
   const [title, setTitle] = useState(""),
     [format, setFormat] = useState<Format>("ad"),
     [duration, setDuration] = useState(30),
-    [template, setTemplate] = useState(true),
+    [template, setTemplate] = useState<NonNullable<Project["template"]>>("product"),
     [langs, setLangs] = useState<Language[]>(["en", "tr"]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -389,7 +389,7 @@ function Create({
         format,
         duration,
         languages: langs,
-        ...(template && format === "ad" ? { template: "product" } : {}),
+        ...(format === "ad" && template !== "blank" ? { template } : {}),
       });
   };
   return (
@@ -469,10 +469,13 @@ function Create({
           {format === "ad" && (
             <Field label="Starting point">
               <select
-                value={template ? "product" : "blank"}
-                onChange={(e) => setTemplate(e.target.value === "product")}
+                value={template}
+                onChange={(e) =>
+                  setTemplate(e.target.value as NonNullable<Project["template"]>)
+                }
               >
-                <option value="product">Product advertisement template</option>
+                <option value="product">Forma bottle · product advertisement</option>
+                <option value="cafe">Neighborhood café · human performance</option>
                 <option value="blank">Blank production</option>
               </select>
             </Field>

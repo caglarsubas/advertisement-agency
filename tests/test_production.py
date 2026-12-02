@@ -28,6 +28,82 @@ def pilot(client):
     ).json()
 
 
+@pytest.mark.parametrize(
+    ("duration", "languages"), [(10, ["en"]), (31, ["tr"]), (60, ["tr", "en"])]
+)
+def test_cafe_template_is_an_editable_timed_plan(studio, duration, languages):
+    response = studio.post(
+        "/api/projects",
+        json={
+            "title": "First Cup",
+            "template": "cafe",
+            "duration": duration,
+            "languages": languages,
+        },
+    )
+    assert response.status_code == 201, response.text
+    doc = response.json()
+    shots = doc["shots"]
+    assert [s["id"] for s in shots] == [
+        "arrival",
+        "counter",
+        "extraction",
+        "service",
+        "sip",
+    ]
+    assert sum(s["duration"] for s in shots) == pytest.approx(duration)
+    assert all(s["duration"] > 0 for s in shots)
+    assert ("ISTANBUL SIDE STREET" in doc["script"]) == ("en" in languages)
+    assert ("BİR ARA SOKAK" in doc["script"]) == ("tr" in languages)
+    ingredients = {e["id"]: e for e in doc["entities"]}
+    assert {e["kind"] for e in ingredients.values()} == {
+        "character",
+        "location",
+        "prop",
+        "sound",
+    }
+    assert all(ingredients[i]["description"] for s in shots for i in s["entity_ids"])
+    assert all(
+        "ambience" in s["entity_ids"] and set(s["composition"]) == {"16:9", "9:16"}
+        for s in shots
+    )
+    assert doc["production"]["continuity"]
+    assert not any(
+        s["approved"]
+        or s["asset_id"]
+        or s["aspect_assets"]
+        or s["keyframe_id"]
+        or s["voiceover"]
+        or s["voice_asset_id"]
+        for s in shots
+    )
+    assert not any(e["asset_ids"] for e in ingredients.values())
+    assert not doc["assets"] and not doc["approvals"] and not doc["timeline"]["tracks"]
+    path = "/api/projects/" + doc["id"]
+    assert studio.get(path).json()["template"] == "cafe"
+    shots[0]["description"] = "Follow the customer through the door."
+    edited = studio.patch(
+        path, json={"version": doc["version"], "changes": {"shots": shots}}
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["shots"][0]["description"] == shots[0]["description"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "duration"), [("short", 60), ("series", 600), ("film", 2700)]
+)
+def test_cafe_template_only_applies_to_advertisements(studio, kind, duration):
+    request = {"title": "Production", "format": kind, "duration": duration}
+    assert (
+        studio.post("/api/projects", json={**request, "template": "cafe"}).status_code
+        == 422
+    )
+    for payload in [request, {**request, "template": "blank"}]:
+        response = studio.post("/api/projects", json=payload)
+        assert response.status_code == 201, response.text
+        assert response.json()["shots"] == []
+
+
 def test_audio_excerpt_preserves_original_and_links_sample_accurate_wav(
     studio, tmp_path
 ):

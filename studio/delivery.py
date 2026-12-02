@@ -25,6 +25,8 @@ base = "/api/projects/{pid}"
 
 
 class RenderSettings(Model):
+    preview_height: Literal[360, 720, 1080] = 360
+    require_video_takes: bool = False
     fps: Literal[24, 25, 30] = 25
     codec: Literal["h264", "prores"] = "h264"
     clean: bool = False

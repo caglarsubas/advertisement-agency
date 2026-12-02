@@ -1,6 +1,7 @@
 """Editable OpenTimelineIO and Fountain project bundles."""
 
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -55,7 +56,12 @@ def export_bundle(project, asset_paths, output_path: Path, *, aspect="16:9"):
             src = _source(asset_paths, asset["id"])
             suffix = Path(asset.get("name", "")).suffix.lower()
             if not re.fullmatch(r"\.[a-z0-9]{1,8}", suffix):
-                suffix = ".bin"
+                mime = asset.get("media_type") or "application/octet-stream"
+                suffix = (
+                    ".wav"
+                    if mime == "audio/wav"
+                    else mimetypes.guess_extension(mime) or ".bin"
+                )
             filename = f"assets/{i + 1:05d}{suffix}"
             stored[asset["id"]] = filename
             media_rows.append((src, filename))

@@ -121,6 +121,9 @@ def _picture(
         source = work / f"{index}-board.png"
         board(project, shot, index, size).save(source)
         treatment = "illustrated_storyboard"
+    video_only = profile.get("require_video_takes", False)
+    if video_only and is_image:
+        raise ValueError(f"{shot['title']} needs a video take for this cut")
     copy = "" if profile.get("clean") else _local(shot.get("overlay"), lang)
     caption = (
         _local(shot.get("voiceover"), lang)
@@ -169,7 +172,7 @@ def _picture(
     filter_graph += ",colorspace=all=bt709:range=tv" + (
         ":" + correction if correction else ""
     )
-    if not is_image:
+    if not is_image and not video_only:
         filter_graph += f",tpad=stop_mode=clone:stop_duration={duration:.6f}"
     if treatment == "selected_keyframe" and camera["applied_camera_move"] == "static":
         filter_graph += f",tpad=stop_mode=clone:stop={frames - 1}"
@@ -232,6 +235,12 @@ def _picture(
             segment,
         ]
     )
+    if video_only:
+        encoded = _probe(segment)["streams"][0]
+        if int(encoded.get("nb_frames") or 0) != frames:
+            raise ValueError(
+                f"{shot['title']} needs a longer video take or a shorter edit"
+            )
     return (
         segment,
         audio,
@@ -268,7 +277,10 @@ def _assemble(project, paths, out, work, language, aspect, mode, profile):
     fps = int(profile.get("fps", 25 if is_broadcast else 24))
     if fps not in (24, 25, 30):
         raise ValueError("FPS must be 24, 25 or 30")
-    size = (640, 360) if mode == "preview" else (1920, 1080)
+    height = int(profile.get("preview_height", 360)) if mode == "preview" else 1080
+    if height not in (360, 720, 1080):
+        raise ValueError("Choose a preview resolution of 360p, 720p or 1080p")
+    size = (height * 16 // 9, height)
     if aspect == "9:16":
         size = size[::-1]
     shots = project["shots"]

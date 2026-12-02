@@ -82,6 +82,7 @@ export type RenderJob = {
   error?: string | null;
 };
 export type Project = ProjectInfo & {
+  template?: "product" | "blank" | "cafe" | null;
   brief: string;
   script: string;
   languages: Language[];

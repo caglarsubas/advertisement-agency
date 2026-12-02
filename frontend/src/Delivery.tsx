@@ -160,7 +160,9 @@ export function Deliver(props: ProjectTools) {
     [language, setLanguage] = useState<Language>(p.languages[0] || "en"),
     [aspect, setAspect] = useState<Aspect>("16:9"),
     [profile, setProfile] = useState("social"),
-    [mode, setMode] = useState("preview");
+    [mode, setMode] = useState("preview"),
+    [previewHeight, setPreviewHeight] = useState(p.template === "cafe" ? 720 : 360),
+    [requireVideoTakes, setRequireVideoTakes] = useState(p.template === "cafe");
   const [spec, setSpec] = useState(doc.delivery_spec || ""),
     [rights, setRights] = useState(doc.rights_notes || ""),
     [adReview, setAdReview] = useState<AdReview>(
@@ -247,6 +249,10 @@ export function Deliver(props: ProjectTools) {
         aspect,
         mode,
         profile,
+        settings: {
+          ...(mode === "preview" ? { preview_height: previewHeight } : {}),
+          require_video_takes: requireVideoTakes,
+        },
       });
       setJobs((old) => [j, ...old.filter((x) => x.id !== j.id)]);
     }, "Render queued");
@@ -321,6 +327,19 @@ export function Deliver(props: ProjectTools) {
                 </select>
               </Field>
             </div>
+            {mode === "preview" && (
+              <Field label="Preview resolution">
+                <select value={previewHeight} onChange={e => setPreviewHeight(Number(e.target.value))}>
+                  <option value={360}>360p</option>
+                  <option value={720}>720p</option>
+                  <option value={1080}>1080p</option>
+                </select>
+              </Field>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={requireVideoTakes} onChange={e => setRequireVideoTakes(e.target.checked)} />
+              Require a full-length video take for every shot
+            </label>
             <Action
               disabled={
                 busy || !p.shots.length || (mode === "master" && !qc?.ready)

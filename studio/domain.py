@@ -33,7 +33,7 @@ class NewProject(Model):
     languages: list[LANG] = Field(
         default_factory=lambda: ["tr", "en"], min_length=1, max_length=2
     )
-    template: Literal["product", "blank"] | None = None
+    template: Literal["product", "cafe", "blank"] | None = None
 
     @model_validator(mode="after")
     def validate_format(self):
@@ -44,6 +44,8 @@ class NewProject(Model):
             )
         if len(set(self.languages)) != len(self.languages):
             raise ValueError("Choose each language once")
+        if self.template == "cafe" and self.format != "ad":
+            raise ValueError("The neighborhood café template requires the ad format")
         return self
 
 
@@ -198,6 +200,143 @@ class Document(NewProject):
         return self
 
 
+def _cafe_template(spec: NewProject):
+    scripts = {
+        "en": (
+            "EXT. ISTANBUL SIDE STREET — MORNING\n"
+            "A woman in an olive jacket walks up the wet pavement toward a café.\n\n"
+            "INT. NEIGHBORHOOD CAFÉ — CONTINUOUS\n"
+            "The barista wipes the oak counter. Espresso streams into an ivory cup. "
+            "The barista lifts the saucer and offers it across the counter. "
+            "At the window the customer raises the cup, sips and lowers it."
+        ),
+        "tr": (
+            "DIŞ. İSTANBUL'DA BİR ARA SOKAK — SABAH\n"
+            "Zeytin yeşili ceketli bir kadın ıslak kaldırımda yürüyerek bir kafeye yaklaşır.\n\n"
+            "İÇ. MAHALLE KAFESİ — DEVAM\n"
+            "Barista meşe tezgâhı siler. Fildişi renkli fincana espresso akar. "
+            "Barista fincanı tabağıyla kaldırıp tezgâhın karşısındaki müşteriye uzatır. "
+            "Müşteri pencere kenarında fincanı kaldırır, bir yudum alır ve indirir."
+        ),
+    }
+    entities = [
+        Entity(
+            id="customer",
+            kind="character",
+            name="The regular",
+            description="An adult woman in an olive jacket stops for coffee on her morning walk. "
+            "She keeps the jacket on at the window. Catch her gaze settling on the cup.",
+        ),
+        Entity(
+            id="barista",
+            kind="character",
+            name="The opening barista",
+            description="An adult in a rust shirt and dark apron, opening the café. "
+            "Their hands move easily between cloth, machine and saucer.",
+        ),
+        Entity(
+            id="cafe",
+            kind="location",
+            name="The neighborhood café",
+            description="A street-level café on a damp Istanbul side street. Its window faces the pavement. "
+            "Pale blue tile, a chrome espresso machine and an oak counter catch the morning light.",
+        ),
+        Entity(
+            id="cup",
+            kind="prop",
+            name="Ivory espresso cup and saucer",
+            description="Plain ivory ceramic, one curved handle, matching saucer. "
+            "Carry the same cup from extraction to the customer's first sip.",
+        ),
+        Entity(
+            id="ambience",
+            kind="sound",
+            name="Morning at the café",
+            description="Record wet footfalls and distant street traffic outside, then a quieter room tone "
+            "with indistinct voices inside. Add cloth on wood, pump, liquid and ceramic at the visible "
+            "contact points. Leave music, dialogue and voiceover out of the mix.",
+        ),
+    ]
+    # Relative lengths keep the same five observable actions at each supported ad runtime.
+    beats = [
+        (
+            "arrival",
+            "Approach the café",
+            20,
+            ["customer", "cafe"],
+            "Follow the customer taking two strides along wet paving toward the café window. "
+            "Match the soft footsteps to her heel strikes. Let street traffic recede as we cut inside.",
+            "Leave room in front of her as she walks toward the window.",
+            "Keep her feet and the café window in the frame along her path.",
+        ),
+        (
+            "counter",
+            "Clear the counter",
+            15,
+            ["barista", "cafe"],
+            "The barista presses a folded cloth to the damp counter and draws it across once, "
+            "leaving a dry strip. Hear the cloth brush the wood above the room tone.",
+            "Frame the barista's torso and the full path of the hand.",
+            "Keep the working hand and the wiped strip below the barista's face.",
+        ),
+        (
+            "extraction",
+            "Pull the espresso",
+            25,
+            ["barista", "cafe", "cup"],
+            "The empty cup waits under the spout. The pump starts, a thin stream reaches the bottom, "
+            "and crema rises. Bring the liquid sound forward with the first drops.",
+            "Show the chrome spout, the stream and the cup together.",
+            "Stack spout, stream and cup vertically, with the rim in focus.",
+        ),
+        (
+            "service",
+            "Offer the cup",
+            20,
+            ["barista", "customer", "cafe", "cup"],
+            "The barista lifts the filled cup by its saucer and extends it across the counter. "
+            "The customer reaches for it. Keep a faint ceramic tick on the lift.",
+            "Include both people's hands on opposite sides of the counter.",
+            "Frame the saucer's path between the two hands.",
+        ),
+        (
+            "sip",
+            "First sip",
+            20,
+            ["customer", "cafe", "cup"],
+            "At the window, the customer raises the cup by its handle. The rim meets her lips. "
+            "She takes one sip, lowers it and looks out. Let the café room tone carry the ending.",
+            "Frame her profile against the window with the cup in view.",
+            "Leave space below her chin for both the rising and lowering cup.",
+        ),
+    ]
+    shots = [
+        Shot(
+            id=shot_id,
+            title=title,
+            description=direction,
+            duration=spec.duration * weight / 100,
+            entity_ids=[*subjects, "ambience"],
+            composition={"16:9": wide, "9:16": portrait},
+        )
+        for shot_id, title, weight, subjects, direction, wide, portrait in beats
+    ]
+    return dict(
+        brief="Invite people who live nearby to stop for a morning espresso. Follow one regular "
+        "from the wet street to her first sip. Tell the story through the barista's work, "
+        "the customer's gestures and the changing sounds of the space.",
+        script="\n\n".join(scripts[lang] for lang in spec.languages),
+        entities=entities,
+        shots=shots,
+        production=Production(
+            continuity="Keep the olive jacket on the customer, the rust shirt and "
+            "dark apron on the barista, and the window light on the same side. The cup starts empty "
+            "under the spout, is full at service, then goes to the window. On longer cuts, follow the "
+            "approach, allow the extraction to develop and hold the customer's look after the sip."
+        ),
+    )
+
+
 def project_document(spec: NewProject):
     doc = dict(
         **spec.model_dump(),
@@ -267,6 +406,8 @@ def project_document(spec: NewProject):
                     overlay={"en": "Forma", "tr": "Forma"} if i == 3 else {},
                 )
             )
+    elif spec.template == "cafe":
+        doc.update(_cafe_template(spec))
     return Document.model_validate(doc).model_dump()
 
 

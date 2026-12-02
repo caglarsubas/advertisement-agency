@@ -4,7 +4,7 @@
 
 Install FFmpeg and FFprobe with the `libx264` and `prores_ks` encoders. The standard Python environment provides Pillow, OpenTimelineIO, and eSpeak NG through `espeakng-loader`. A system `espeak-ng` executable takes precedence. Record the exact FFmpeg build and eSpeak NG notices when redistributing worker images. The H.264 encoder used here, `libx264`, affects FFmpeg’s build license, and eSpeak NG is GPL-3.0-or-later. [FFmpeg licensing](https://ffmpeg.org/legal.html) · [eSpeak NG license](https://github.com/espeak-ng/espeak-ng#license-information) Rendering and guide narration work without a provider account or an inference checkpoint.
 
-A preview renders 640 × 360 or 360 × 640. Each shot uses its selected video, selected still, approved reference keyframe, or an illustrated storyboard. The fictional Forma template has its own bottle illustration. Frames without selected media carry a storyboard label. Preview narration uses the selected language and eSpeak NG when a recording is absent. The manifest identifies scratch narration and any speed adjustment made to fit the approved time.
+A preview defaults to 640 × 360 or 360 × 640. In Delivery, 720p and 1080p previews support closer picture review. The resolution describes the export raster. The manifest also records the native source size for each shot. Each shot uses its selected video, selected still, approved reference keyframe, or an illustrated storyboard. The fictional Forma template has its own bottle illustration. Frames without selected media carry a storyboard label. Preview narration uses the selected language and eSpeak NG when a recording is absent. The manifest identifies scratch narration and any speed adjustment made to fit the approved time.
 
 Masters require selected, approved visual assets. A shot can select a dedicated portrait or landscape picture through `aspect_assets`. Each format uses its own selection when present and the shared take otherwise. Each narrated shot needs a selected recording for that language or a voice track clip covering the shot. A silent shot needs only picture. Selected video takes retain their native sound on the effects stem by default. The renderer holds the last video frame if the take is shorter than the approved cut. Select `left`, `right`, `top`, `bottom`, `center`, or `fit` as the aspect-specific composition to control framing. Other director notes are retained with center framing.
 
@@ -21,6 +21,8 @@ In **Delivery**, select the frame you reviewed before recording final sign-off. 
 ## Edit audio ingredients
 
 In Ingredients, open an audio asset’s **Audio excerpt** action to keep a spoken phrase or sound cue. Enter start and end times in seconds. The new 24-bit PCM WAV retains the source sample rate and channels, with up to 10 milliseconds of fade at each boundary. Its record includes the usable duration, source asset ID, source checksum and sample-accurate bounds. Review its permissions before selecting it for a master. The original recording stays available.
+
+When a cut relies on performed action, turn on **Require a full-length video take for every shot**. The worker requires selected video, renders without a freeze extension and checks the encoded picture frames after the source in-point. Review the actual gesture and its sound against the brief.
 
 ## Optional model workers
 

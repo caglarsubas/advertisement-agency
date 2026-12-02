@@ -25,6 +25,12 @@ Lock the script and required claims, then approve the storyboard and its timed a
 
 The initial planning allowance is 16 weeks for the ad pilot. Weeks 1–2 secure the cleared brief, delivery sheet and test material. Weeks 3–6 cover the reference bible, assisted script and animatic. Weeks 7–12 cover motion, retakes, both language performances and channel cuts. Weeks 13–16 cover human review, measured delivery and reproducibility. Each later phase starts with a costed commission and the preceding phase’s evidence. Elaborate the schedule once the shot count, staffing, model capacity and recipient requirements are known.
 
+### Realistic performance pilots
+
+For a live-action brief, storyboard what a person physically does, the object they interact with and the visible result. Keep the environment and props consistent across the edit. Match sound perspective to the camera position, and cue contact sounds to the frame where a hand, foot or object touches a surface.
+
+Select **Require a full-length video take for every shot** when rendering the proof. Watch the complete cut at normal speed and inspect facial, hand and prop continuity across contact and release. A moving camera or a difference between successive frames cannot establish that an actor performed the action. Compare generated performances with a separately identified filmed reference when judging realism.
+
 ## Architecture and sourcing decisions
 
 - **Own the production record.** Keep versioned projects, series, scenes, shots, references, approvals, rights, spend and artifact lineage under studio control. Use content-addressed media, durable jobs and separate CPU/GPU workers. Exchange scripts through Fountain and edits through OpenTimelineIO with relinkable media. Use the full studio recovery procedure to preserve history and evidence. Exercise both handoffs with an independent editor. [Studio operations](../README.md) · [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/)
