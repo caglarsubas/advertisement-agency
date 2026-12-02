@@ -43,8 +43,8 @@ Measure format, frame rate, runtime, encoded loudness and true peak, and timed c
 
 ## Research trace
 
-These three source documents are local workspace inputs under `docs/deep-search/`. They were untracked when this roadmap was prepared. Their component inventories provide candidates for benchmarking. Verify the exact checkpoint, dependencies, model terms and hosting or redistribution rights before commercial use. The F5-TTS pretrained model card illustrates how weight licensing can differ from the inference code. [F5-TTS model card](https://huggingface.co/SWivid/F5-TTS)
+The studio keeps the three original research reports in the local workspace under `docs/deep-search/`. Their component inventories provide candidates for benchmarking. Verify the exact checkpoint, dependencies, model terms and hosting or redistribution rights before commercial use. The F5-TTS pretrained model card illustrates how weight licensing can differ from the inference code. [F5-TTS model card](https://huggingface.co/SWivid/F5-TTS)
 
-- **Claude research** informed keyframe-first ads, Turkish voice and disclosure review, the build-versus-buy split, and the per-checkpoint commercial review. [Claude report](deep-search/claude-deep-search-advertisement-agency.md)
-- **Gemini research** informed the previsualization sequence, multi-view identity and structure references, motion conditioning, and separate dialogue, music, Foley and postproduction stages. [Gemini report](deep-search/gemini-deep-search-advertisement-agency.docx)
-- **GPT research** informed the versioned shot/entity graph, human approval gates, portable editorial handoff, controlled retakes and cost per accepted shot. [GPT report](deep-search/gpt-deep-search-advertisement-agency.md)
+- **Claude research** informed keyframe-first ads, Turkish voice and disclosure review, the build-versus-buy split, and the per-checkpoint commercial review. Local file `claude-deep-search-advertisement-agency.md`.
+- **Gemini research** informed the previsualization sequence, multi-view identity and structure references, motion conditioning, and separate dialogue, music, Foley and postproduction stages. Local file `gemini-deep-search-advertisement-agency.docx`.
+- **GPT research** informed the versioned shot/entity graph, human approval gates, portable editorial handoff, controlled retakes and cost per accepted shot. Local file `gpt-deep-search-advertisement-agency.md`.
