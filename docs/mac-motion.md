@@ -2,6 +2,10 @@
 
 The Mac worker runs Wan2.2 TI2V-5B through the Metal backend in stable-diffusion.cpp. A selected starting image conditions the neural video generator. A prompt without a starting image uses its text-to-video mode. Both paths produce a silent MP4; voice and music are assembled on the project timeline. The CUDA worker remains available for machines configured with the upstream Wan runtime.
 
+In **Generate take → Video take**, select an **Ending image** to guide the last frame as well. Use matching camera position, lighting and object identity across the two references. Describe the movement that connects them in **Take direction**. The Metal worker constrains the opening and closing image latents and generates the intervening frames. Inspect the full action for contact, release and continuity.
+
+The shot generation API accepts `end_reference_id` together with an explicit `reference_id` or a starting image resolved from the saved shot. The local model capability is `first_last_frame_to_video`. The take records both asset IDs and the original image hashes.
+
 ## Provision
 
 Use an Apple Silicon machine with FFmpeg, CMake, Git and Xcode Command Line Tools. The fast preview profile needs 6.79 GB of weights. The full Wan VAE profile needs 8.18 GB. Allow additional disk space for the native build and ranged download assembly. Run the following once from the repository root. Downloads occur during this explicit setup. Subsequent generation uses local files.

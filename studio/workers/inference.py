@@ -68,6 +68,7 @@ def generate_local(
     output_path: Path,
     *,
     reference: Path | None = None,
+    end_reference: Path | None = None,
     language: str = "en",
     aspect: str = "16:9",
     duration: float = 5,
@@ -91,6 +92,16 @@ def generate_local(
     expected = {"image": ".png", "video": ".mp4", "voice": ".wav"}[kind]
     if output_path.suffix.lower() != expected:
         raise ValueError(f"{kind} output must end in {expected}")
+    if end_reference is not None:
+        if kind != "video" or not reference:
+            raise ValueError(
+                "An end frame requires a video take with a starting image."
+            )
+        if not os.getenv("STUDIO_WAN_METAL_DIR"):
+            raise ValueError(
+                "End-frame conditioning requires the local Metal Wan worker."
+            )
+        end_reference = Path(end_reference).resolve(strict=True)
     if reference is not None:
         reference = Path(reference).resolve(strict=True)
     status = local_capabilities()[kind]
@@ -103,6 +114,7 @@ def generate_local(
             prompt,
             output_path,
             reference=reference,
+            end_reference=end_reference,
             aspect=aspect,
             duration=duration,
             seed=seed,

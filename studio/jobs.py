@@ -189,7 +189,8 @@ def run_one(pid, rid):
                 refs = ingredients.get("references", [ref] if ref else [])
                 ref = refs[0] if refs else None
                 reference_path = paths.get(ref)
-                if len(refs) > 1:
+                end_ref = params.get("end_reference_id")
+                if typ == "image" and len(refs) > 1:
                     from .ingredients import contact_sheet
 
                     reference_path = out / "reference-sheet.png"
@@ -199,6 +200,7 @@ def run_one(pid, rid):
                     prompt,
                     file,
                     reference=reference_path,
+                    end_reference=paths[end_ref] if end_ref else None,
                     language=params["language"],
                     aspect=params["aspect"],
                     duration=shot["duration"],
@@ -234,6 +236,11 @@ def run_one(pid, rid):
                         shot=shot["id"],
                         version=doc["version"],
                         generation=result,
+                        **(
+                            {"frame_anchors": {"start": ref, "end": end_ref}}
+                            if end_ref
+                            else {}
+                        ),
                     ),
                     expiry=None,
                 )

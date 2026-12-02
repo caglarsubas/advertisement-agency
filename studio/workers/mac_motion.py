@@ -92,7 +92,11 @@ def capability() -> dict:
         "model": "Wan2.2-TI2V-5B · Metal Q4",
         "configured": reason is None,
         "decoder": _decoder(),
-        "capabilities": ["text_to_video", "image_to_video"],
+        "capabilities": [
+            "text_to_video",
+            "image_to_video",
+            "first_last_frame_to_video",
+        ],
         "reason": reason
         or "Local model files present. Generation verifies their checksums.",
     }
@@ -162,11 +166,12 @@ def generate(
     output_path: Path,
     *,
     reference: Path | None = None,
+    end_reference: Path | None = None,
     aspect: str = "16:9",
     duration: float = 2,
     seed: int = 42,
 ) -> dict:
-    """Run the pinned local CLI; a reference image enables true first-frame conditioning."""
+    """Run the pinned local CLI with optional start and end image conditioning."""
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 16000:
         raise ValueError("Enter a non-empty motion prompt of up to 16,000 characters.")
     if (
@@ -177,6 +182,12 @@ def generate(
         raise ValueError("Choose a supported aspect and a shot of at most 15 seconds.")
     if not 0 <= seed < 2**31 or output_path.suffix.lower() != ".mp4":
         raise ValueError("Use a valid seed and an MP4 destination.")
+    fps = 16
+    output_frames = round(duration * fps)
+    if end_reference is not None and (reference is None or output_frames < 2):
+        raise ValueError(
+            "End-frame guidance needs a starting image and at least two output frames."
+        )
     status = capability()
     if not status["configured"]:
         raise ValueError(status["reason"])
@@ -201,7 +212,6 @@ def generate(
     output_width, output_height = (
         (long_edge, exact_short) if aspect == "16:9" else (exact_short, long_edge)
     )
-    fps = 16
     frames = max(5, 4 * math.ceil((duration * fps - 1) / 4) + 1)
     output_path = output_path.resolve()
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -255,19 +265,29 @@ def generate(
                     "temporal_tile_frames=4,temporal_decode_frames=2",
                 ]
             )
-        if reference is not None:
-            with Image.open(reference) as img:
+        reference_hashes = {}
+        for anchor, label, flag, key in (
+            (reference, "start", "-i", "reference_sha256"),
+            (end_reference, "end", "--end-img", "end_reference_sha256"),
+        ):
+            if anchor is None:
+                continue
+            with anchor.open("rb") as stream:
+                reference_hashes[key] = hashlib.file_digest(
+                    stream, "sha256"
+                ).hexdigest()
+            with Image.open(anchor) as img:
                 if img.width * img.height > 50_000_000:
                     raise ValueError(
-                        "Use a first-frame image smaller than 50 megapixels."
+                        "Use a conditioning image smaller than 50 megapixels."
                     )
-                first = ImageOps.fit(
+                frame = ImageOps.fit(
                     ImageOps.exif_transpose(img).convert("RGB"),
                     (width, height),
                     method=Image.Resampling.LANCZOS,
                 )
-                first.save(scratch / "start.png")
-            cmd.extend(["-i", str(scratch / "start.png")])
+                frame.save(scratch / f"{label}.png")
+            cmd.extend([flag, str(scratch / f"{label}.png")])
         # Keep per-frame native progress outside the studio logs and bound the runtime.
         try:
             with _metal_slot() as slot, (scratch / "native.log").open("wb") as log:
@@ -285,6 +305,13 @@ def generate(
                 raise RuntimeError("The Metal runtime returned no video.")
             staged = scratch / "take.mp4"
             geometry = f"scale={output_width}:{output_height}:force_original_aspect_ratio=increase,crop={output_width}:{output_height},setsar=1"
+            length_args = ["-t", str(duration)]
+            if end_reference is not None:
+                # Sample the entire 4n+1 window so a duration trim cannot discard the ending.
+                src_last, dst_last = frames - 1, output_frames - 1
+                select = f"select='eq(n,round(round(n*{dst_last}/{src_last})*{src_last}/{dst_last}))'"
+                geometry = f"{select},setpts=N/({fps}*TB),{geometry}"
+                length_args = ["-frames:v", str(output_frames)]
             subprocess.run(
                 [
                     "ffmpeg",
@@ -293,8 +320,7 @@ def generate(
                     "error",
                     "-i",
                     str(avi),
-                    "-t",
-                    str(duration),
+                    *length_args,
                     "-vf",
                     geometry,
                     "-an",
@@ -328,7 +354,11 @@ def generate(
         "provider": "local",
         "runtime": "stable-diffusion.cpp Metal",
         "runtime_revision": RUNTIME_REVISION,
-        "mode": "image_to_video" if reference is not None else "text_to_video",
+        "mode": "first_last_frame_to_video"
+        if end_reference is not None
+        else "image_to_video"
+        if reference is not None
+        else "text_to_video",
         "seed": seed,
         "steps": steps,
         "cfg_scale": guidance,
@@ -341,5 +371,6 @@ def generate(
         "decoder_revision": manifest[2][1],
         "weight_sha256": [f[4] for f in manifest],
         "sha256": digest,
+        **reference_hashes,
         "file": output_path.name,
     }

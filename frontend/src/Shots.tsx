@@ -44,14 +44,23 @@ export function Boards(props: Props) {
     [gen, setGen] = useState("image"),
     [takePrompt, setTakePrompt] = useState(""),
     [takeRef, setTakeRef] = useState(""),
+    [endRef, setEndRef] = useState(""),
     [useRegion, setUseRegion] = useState(false),
     [region, setRegion] = useState([25, 25, 75, 75]),
     [job, setJob] = useState<Job | null>(null),
     [watchError, setWatchError] = useState("");
   const [models, setModels] = useState<
-    Record<string, { model: string; configured: boolean; reason?: string }>
+    Record<
+      string,
+      { model: string; configured: boolean; reason?: string; capabilities?: string[] }
+    >
   >({});
   const [modelError, setModelError] = useState("");
+  const supportsEndFrame =
+    gen === "video" && models.video?.capabilities?.includes("first_last_frame_to_video");
+  useEffect(() => {
+    setEndRef("");
+  }, [selection]);
   useEffect(() => {
     api<typeof models>("/local-models")
       .then(setModels)
@@ -133,6 +142,7 @@ export function Boards(props: Props) {
           seed: 42,
           prompt: takePrompt,
           reference_id: takeRef || null,
+          ...(supportsEndFrame && endRef ? { end_reference_id: endRef } : {}),
           ...(regionSource && useRegion
             ? { region: region.map((n) => n / 100) }
             : {}),
@@ -463,6 +473,7 @@ export function Boards(props: Props) {
                   onChange={(e) => {
                     setGen(e.target.value);
                     setTakeRef("");
+                    setEndRef("");
                     setUseRegion(false);
                     setTakePrompt("");
                   }}
@@ -495,7 +506,9 @@ export function Boards(props: Props) {
                   }
                 />
               </Field>
-              <Field label="Conditioning reference">
+              <Field
+                label={gen === "video" ? "Starting image" : "Conditioning reference"}
+              >
                 <select
                   value={takeRef}
                   onChange={(e) => setTakeRef(e.target.value)}
@@ -514,6 +527,21 @@ export function Boards(props: Props) {
                     ))}
                 </select>
               </Field>
+              {supportsEndFrame && (
+                <Field
+                  label="Ending image"
+                  hint="Pair with a starting image from this form or the saved shot."
+                >
+                  <select value={endRef} onChange={(e) => setEndRef(e.target.value)}>
+                    <option value="">Let the action determine the ending</option>
+                    {p.assets
+                      .filter((a) => a.media_type.startsWith("image/"))
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                  </select>
+                </Field>
+              )}
               {regionSource && (
                 <fieldset className="region-editor">
                   <legend>Image edit area</legend>

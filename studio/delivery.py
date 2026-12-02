@@ -53,10 +53,17 @@ class Generate(Model):
     seed: int = Field(default=42, ge=0, le=2147483647)
     prompt: str = Field(default="", max_length=6000)
     reference_id: str | None = None
+    end_reference_id: str | None = None
     region: tuple[float, float, float, float] | None = None
 
     @model_validator(mode="after")
-    def edit_region(self):
+    def validate_conditioning(self):
+        if self.end_reference_id is not None and (
+            self.kind != "video" or not self.end_reference_id.strip()
+        ):
+            raise ValueError(
+                "An end frame must be an image reference for a video take."
+            )
         if self.region:
             left, top, right, bottom = self.region
             if (
@@ -108,6 +115,12 @@ def generate(pid: str, sid: str, body: Generate):
         caps = local_capabilities()[body.kind]
         if not caps["configured"]:
             raise HTTPException(503, caps.get("reason") or "Local model unavailable")
+        if body.end_reference_id and "first_last_frame_to_video" not in caps.get(
+            "capabilities", []
+        ):
+            raise ValueError(
+                "End-frame conditioning requires the local Metal Wan worker."
+            )
         inputs = generation_inputs(
             doc,
             shot,
@@ -117,6 +130,7 @@ def generate(pid: str, sid: str, body: Generate):
             body.prompt,
             body.reference_id,
             series_context,
+            end_reference=body.end_reference_id,
         )
         return enqueue(
             c,

@@ -1,4 +1,5 @@
 import os
+import hashlib
 import signal
 import subprocess
 import sys
@@ -18,11 +19,20 @@ def test_metal_requires_complete_local_install(monkeypatch, tmp_path):
     assert mac_motion.capability()["configured"] is False
 
 
-@pytest.mark.parametrize("reference", [True, False])
+@pytest.mark.parametrize(
+    "start,end,mode",
+    [
+        (False, False, "text_to_video"),
+        (True, False, "image_to_video"),
+        (True, True, "first_last_frame_to_video"),
+    ],
+)
 @pytest.mark.parametrize("decoder", ["full", "fast"])
 def test_conditional_wan_uses_model_and_atomic_output(
-    monkeypatch, tmp_path, reference, decoder
+    monkeypatch, tmp_path, start, end, mode, decoder
 ):
+    from studio.workers.inference import generate_local
+
     monkeypatch.setenv("STUDIO_WAN_METAL_LOCK_FILE", str(tmp_path / "slot.lock"))
     monkeypatch.setenv("STUDIO_WAN_METAL_DECODER", decoder)
     monkeypatch.setenv("STUDIO_WAN_METAL_WIDTH", "640")
@@ -36,6 +46,8 @@ def test_conditional_wan_uses_model_and_atomic_output(
         p.touch()
     image = tmp_path / "input.png"
     Image.new("RGB", (60, 40), "white").save(image)
+    last_image = tmp_path / "last.png"
+    Image.new("RGB", (60, 40), "blue").save(last_image)
     output = tmp_path / "sample.mp4"
     cmds = []
 
@@ -47,31 +59,63 @@ def test_conditional_wan_uses_model_and_atomic_output(
         cmds.append(cmd)
         if "-M" in cmd:
             Path(cmd[cmd.index("-o") + 1]).write_bytes(b"MJPEG")
-            assert ("-i" in cmd) == reference
+            assert ("-i" in cmd) == start
+            assert ("--end-img" in cmd) == end
             assert ("--taesd" in cmd) == (decoder == "fast")
             assert ("--temporal-tiling" in cmd) == (decoder == "full")
             assert kwargs["pass_fds"]
-            if reference:
+            if start:
                 with Image.open(cmd[cmd.index("-i") + 1]) as first:
                     assert first.size == (352, 640)
+            if end:
+                with Image.open(cmd[cmd.index("--end-img") + 1]) as last:
+                    assert last.size == (352, 640)
+                    assert last.getpixel((0, 0)) == (0, 0, 255)
         else:
             Path(cmd[-1]).write_bytes(b"mocked video")
             assert not output.exists()
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
-    result = mac_motion.generate(
+    result = generate_local(
+        "video",
         "Move light.",
         output,
-        reference=image if reference else None,
+        reference=image if start else None,
+        end_reference=last_image if end else None,
         aspect="9:16",
         duration=1.5,
         seed=10,
     )
-    assert result["mode"] == ("image_to_video" if reference else "text_to_video")
+    assert result["mode"] == mode
+    if end:
+        assert (
+            result["end_reference_sha256"]
+            == hashlib.sha256(last_image.read_bytes()).hexdigest()
+        )
+        assert (
+            result["reference_sha256"] == hashlib.sha256(image.read_bytes()).hexdigest()
+        )
     assert result["generated_frames"] == 25
     assert (result["width"], result["height"]) == (360, 640)
     assert len(cmds) == 2 and output.exists() and len(result["sha256"]) == 64
+
+
+def test_endpoint_cannot_be_silently_ignored(monkeypatch, tmp_path):
+    from studio.workers.inference import generate_local
+
+    monkeypatch.delenv("STUDIO_WAN_METAL_DIR", raising=False)
+    start, end = tmp_path / "start.png", tmp_path / "end.png"
+    with pytest.raises(ValueError, match="starting image"):
+        generate_local("video", "Transfer", tmp_path / "out.mp4", end_reference=end)
+    with pytest.raises(ValueError, match="Metal"):
+        generate_local(
+            "video",
+            "Transfer",
+            tmp_path / "out.mp4",
+            reference=start,
+            end_reference=end,
+        )
 
 
 def test_foreign_runtime_rejected(monkeypatch):

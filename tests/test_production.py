@@ -450,6 +450,75 @@ def test_stale_rights_and_revoked_voice(studio, monkeypatch):
     )
 
 
+def test_end_frame_video_job_keeps_two_distinct_anchors(studio, monkeypatch):
+    from studio.jobs import run_one
+    from studio.workers import inference
+
+    doc = pilot(studio)
+    path = "/api/projects/" + doc["id"]
+    route = path + "/shots/" + doc["shots"][0]["id"] + "/generate"
+    frames = []
+    for color in ("red", "blue"):
+        image = io.BytesIO()
+        Image.new("RGB", (32, 32), color).save(image, "PNG")
+        response = studio.post(
+            path + "/assets",
+            files={"file": (color + ".png", image.getvalue(), "image/png")},
+        )
+        response.raise_for_status()
+        frames.append(response.json()["id"])
+    payload = {
+        "kind": "video",
+        "reference_id": frames[0],
+        "end_reference_id": frames[1],
+    }
+    caps = {"configured": True, "capabilities": []}
+    monkeypatch.setattr(inference, "local_capabilities", lambda: {"video": caps})
+    assert "Metal" in studio.post(route, json=payload).text
+    caps["capabilities"].append("first_last_frame_to_video")
+    for invalid in [
+        {"end_reference_id": "unknown"},
+        {"reference_id": None},
+        {"kind": "image"},
+        {"kind": "voice"},
+    ]:
+        assert studio.post(route, json=payload | invalid).status_code == 422
+    # Resolve the opening from the saved shot, and freeze its identity in the job.
+    current = studio.get(path).json()
+    current["shots"][0]["keyframe_id"] = frames[0]
+    studio.patch(
+        path,
+        json={"version": current["version"], "changes": {"shots": current["shots"]}},
+    ).raise_for_status()
+    response = studio.post(route, json=payload | {"reference_id": None})
+    response.raise_for_status()
+    job = response.json()
+    assert job["ingredients"]["references"] == frames
+
+    def generate(kind, prompt, output_path, *, reference, end_reference, **kwargs):
+        assert kind == "video" and "starting image to the ending image" in prompt
+        for frame, color in [(reference, (255, 0, 0)), (end_reference, (0, 0, 255))]:
+            with Image.open(frame) as img:
+                assert img.size == (32, 32) and img.getpixel((0, 0)) == color
+        output_path.write_bytes(b"mocked video")
+        return {"mode": "first_last_frame_to_video"}
+
+    monkeypatch.setattr(inference, "generate_local", generate)
+    run_one(doc["id"], job["id"])
+    result = studio.get(path + "/jobs/" + job["id"]).json()
+    assert result["status"] == "completed", result["error"]
+    asset = next(
+        a
+        for a in studio.get(path).json()["assets"]
+        if a["id"] == result["result"]["asset_id"]
+    )
+    assert asset["provenance"]["inputs"] == frames
+    assert asset["provenance"]["frame_anchors"] == {
+        "start": frames[0],
+        "end": frames[1],
+    }
+
+
 def test_stale_job_recovery_preserves_revision(studio):
     from studio.jobs import mark, next_jobs, run_one
 

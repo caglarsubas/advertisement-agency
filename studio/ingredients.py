@@ -4,7 +4,16 @@ from .domain import picture_for
 
 
 def generation_inputs(
-    doc, shot, kind, language, aspect, override="", reference=None, series_context=""
+    doc,
+    shot,
+    kind,
+    language,
+    aspect,
+    override="",
+    reference=None,
+    series_context="",
+    *,
+    end_reference=None,
 ):
     if kind == "voice":
         return {
@@ -31,13 +40,24 @@ def generation_inputs(
         for entity in selected:
             for aid in entity.get("asset_ids", []):
                 include(aid)
-    # The motion worker accepts one anchor. An image edit with a user-selected region also uses exactly one source.
+    # Video uses one opening frame. Additional entity images belong to the image contact sheet.
     if kind == "video":
         references = references[:1]
     lines = [
         "Shot: " + shot["title"],
         "Action: " + (override.strip() or shot["description"]),
     ]
+    if end_reference:
+        if kind != "video" or not assets.get(end_reference, {}).get(
+            "media_type", ""
+        ).startswith("image/"):
+            raise ValueError("Choose a project image for the video end frame.")
+        if not references:
+            raise ValueError("Choose a starting image for end-frame guidance.")
+        references.append(end_reference)
+        lines.append(
+            "Perform the action continuously from the starting image to the ending image."
+        )
     if doc.get("brief"):
         lines.append("Creative brief: " + doc["brief"][:1400])
     for e in selected:
