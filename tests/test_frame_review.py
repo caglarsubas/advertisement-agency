@@ -255,3 +255,34 @@ def test_scene_comparison_on_cafe_retakes():
     )
     assert replacement["requires_review"] and replacement["changed_samples"] == 9
     assert not localized["requires_review"] and localized["changed_samples"] == 0
+
+
+def test_one_malformed_window_preserves_other_evidence_and_marks_only_that_window_uncertain(
+    clip, monkeypatch
+):
+    path = clip(range(100, 111))
+    monkeypatch.setattr(frame_review, "_vision_model", lambda: ("installed", "digest"))
+    responses = iter(
+        [
+            {"message": {"content": "incomplete"}},
+            {
+                "message": {
+                    "content": json.dumps(
+                        {
+                            "verdict": "clear",
+                            "observation": "The subject moves continuously.",
+                            "findings": [],
+                            "uncertain_frames": [],
+                        }
+                    )
+                }
+            },
+        ]
+    )
+    monkeypatch.setattr(
+        frame_review.connectors, "_request", lambda *args: next(responses)
+    )
+    result = frame_review.review_frames(path)
+    assert result["unassessed_ranges"] == [[0, 7]] and result["frame_count"] == 11
+    assert result["windows"][0]["verdict"] == "unassessed"
+    assert result["windows"][1]["verdict"] == "clear"

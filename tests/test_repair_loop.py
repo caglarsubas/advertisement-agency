@@ -388,3 +388,26 @@ def test_review_retry_uses_saved_take_without_regeneration(project, monkeypatch)
     result = client.get(path).json()["result"]
     assert len(parents) == 1 and calls[0] == calls[1]
     assert result["history"][0]["review_retries"] == 1
+
+
+def test_resume_review_after_failure_reuses_baseline_and_budget(project, monkeypatch):
+    client, doc = project
+    parents = stub_workers(monkeypatch, lambda i: fixture_review(0, i))
+    review = repair_loop.review_frames
+
+    def unavailable(*args, **kwargs):
+        raise repair_loop.ProviderError("Reviewer disconnected")
+
+    monkeypatch.setattr(repair_loop, "review_frames", unavailable)
+    jid, path = start(project)
+    jobs.run_one(doc["id"], jid)
+    assert client.get(path).json()["can_retry_review"]
+    assert client.post(path + "/retry-review").status_code == 202
+    monkeypatch.setattr(repair_loop, "review_frames", review)
+    jobs.run_one(doc["id"], jid)
+    result = client.get(path).json()
+    assert (
+        result["status"] == "completed"
+        and result["result"]["stop_reason"] == "baseline_clear"
+    )
+    assert len(parents) == 1 and result["result"]["interrupted_iterations"] == []

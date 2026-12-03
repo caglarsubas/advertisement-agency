@@ -36,6 +36,16 @@ def public_job(row):
         },
         "result": data.get("result"),
         "error": data.get("error"),
+        **(
+            {
+                "can_retry_review": bool(
+                    row["state"] == "failed"
+                    and (data.get("loop", {}).get("pending") or {}).get("video")
+                )
+            }
+            if row["kind"] == "repair-loop"
+            else {}
+        ),
         "created_at": row["timestamp"],
     }
 

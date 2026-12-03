@@ -30,6 +30,7 @@ type RepairJob = {
   target_reduction: number;
   created_at: string;
   error?: string;
+  can_retry_review?: boolean;
   files?: Record<string, string>;
   result?: {
     history: Iteration[];
@@ -387,9 +388,9 @@ export default function ShotRepair({
       ]);
       setSelected(queued.id);
     }, "Repair loop queued");
-  const cancel = (id: string) =>
+  const updateJob = (id: string, action: "cancel" | "retry-review") =>
     run(async () => {
-      await api(base + "/" + id + "/cancel", "POST");
+      await api(base + "/" + id + "/" + action, "POST");
       setRefresh((value) => value + 1);
     });
   return (
@@ -569,9 +570,14 @@ export default function ShotRepair({
             <button
               type="button"
               disabled={busy}
-              onClick={() => void cancel(job.id)}
+                onClick={() => void updateJob(job.id, "cancel")}
             >
               Cancel repair loop
+            </button>
+          )}
+          {job.can_retry_review && (
+            <button type="button" disabled={busy} onClick={() => void updateJob(job.id, "retry-review")}>
+              Retry review of saved take
             </button>
           )}
         </div>

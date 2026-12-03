@@ -238,6 +238,10 @@ def _window_image(frames, first, last, region):
     return base64.b64encode(output.getvalue()).decode("ascii")
 
 
+class InvalidWindow(ValueError):
+    """The reviewer returned no usable evidence for this interval."""
+
+
 def _visual_window(frames, first, last, instruction, region, model):
     prompt = (
         f"Inspect adjacent frames {first}–{last} inclusive of a video, in reading order. The top strip shows "
@@ -284,7 +288,7 @@ def _visual_window(frames, first, last, instruction, region, model):
         ):
             raise ValueError()
     except (KeyError, TypeError, ValueError, ValidationError):
-        raise ValueError(
+        raise InvalidWindow(
             f"The visual reviewer returned an incomplete or invalid assessment for frames {first}–{last}."
         ) from None
     contradictory = (
@@ -497,7 +501,21 @@ def review_frames(
                 if check_active:
                     check_active()
                 last = min(count - 1, first + WINDOW - 1)
-                result = _visual_window(frames, first, last, instruction, region, model)
+                try:
+                    result = _visual_window(
+                        frames, first, last, instruction, region, model
+                    )
+                except InvalidWindow as exc:
+                    uncertain.update(range(first, last + 1))
+                    windows.append(
+                        dict(
+                            start_frame=first,
+                            end_frame=last,
+                            verdict="unassessed",
+                            observation=str(exc),
+                        )
+                    )
+                    continue
                 findings.extend(f.model_dump() for f in result.findings)
                 uncertain.update(result.uncertain_frames)
                 windows.append(
@@ -508,6 +526,11 @@ def review_frames(
                         "observation": result.observation,
                     }
                 )
+
+    if windows and all(w["verdict"] == "unassessed" for w in windows):
+        raise InvalidWindow(
+            "The visual reviewer returned an invalid assessment for every frame window."
+        )
 
     affected = {
         i for f in findings for i in range(f["start_frame"], f["end_frame"] + 1)

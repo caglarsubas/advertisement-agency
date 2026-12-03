@@ -367,6 +367,22 @@ def cancel(pid: str, jid: str):
         return {"id": jid, "status": "cancelled"}
 
 
+@router.post(base + "/jobs/{jid}/retry-review", status_code=202)
+def retry_review(pid: str, jid: str):
+    with store().transaction() as c:
+        row = store().lookup(c, pid, jid, "repair-loop", lock=True)
+        if not public_job(row)["can_retry_review"]:
+            raise Conflict(
+                "Only a failed review with a saved candidate can be resumed."
+            )
+        data = dict(row["data"])
+        for key in ("owner", "lease", "error"):
+            data.pop(key, None)
+        data["loop"]["pending"].pop("review_retries", None)
+        mark(c, row, "queued", data)
+        return public_job(store().lookup(c, pid, jid))
+
+
 def output(row, key):
     obj = row["data"].get("outputs", {}).get(key)
     if not obj or (

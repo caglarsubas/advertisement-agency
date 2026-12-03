@@ -101,10 +101,22 @@ def _anchor(parent: Path, n: int, destination: Path) -> Path:
     return destination
 
 
-def _flash_graph(frames: list[int]) -> str:
+def _active_times(times: list[Fraction], ranges: list) -> str:
+    # A two-input filter can have a different frame counter from its primary input
+    # when the retake starts later. Use the source's actual presentation times.
+    # Midpoints keep both ends inclusive, including across irregular frame intervals.
+    windows = []
+    for lo, hi in ranges:
+        left = (times[lo - 1] + times[lo]) / 2
+        right = (times[hi] + times[hi + 1]) / 2
+        windows.append(f"gte(t,{left})*lt(t,{right})")
+    return "+".join(windows)
+
+
+def _flash_graph(frames: list[int], times: list[Fraction]) -> str:
     # A three-picture ring excludes the middle (flashed) frame. Shift each
     # replacement back to that middle frame's actual PTS, including on VFR takes.
-    active = "+".join(f"eq(n,{n})" for n in frames)
+    active = _active_times(times, [(n, n) for n in frames])
     return (
         "[0:v:0]split[base][adjacent];"
         "[adjacent]tmix=frames=3:weights='1 0 1',"
@@ -221,7 +233,7 @@ def generate_candidate(
         candidate = scratch / "candidate.mp4"
         inputs = ["-copyts", "-noautorotate", *MEDIA_INPUT, "-i", parent]
         if isolated_flashes:
-            graph = _flash_graph(flashes)
+            graph = _flash_graph(flashes, times)
             details = dict(
                 uses_model=False,
                 model="FFmpeg",
@@ -288,7 +300,7 @@ def generate_candidate(
             native_span = picture["times"][-1] - picture["times"][0]
             scale = (times[end] - times[begin]) / native_span if native_span else 1
             ranges = spans if interior else [[0, count - 1]]
-            enable = "+".join(f"between(n,{lo},{hi})" for lo, hi in ranges)
+            gate = f":enable='{_active_times(times, ranges)}'" if interior else ""
             # Anchors are displayed upright. Return generated pixels to the parent's
             # coded orientation before blending, then restore its display transform on mux.
             orient = {
@@ -300,7 +312,7 @@ def generate_candidate(
             graph = (
                 f"[1:v:0]{orient}scale={source['width']}:{source['height']},format={source['pix_fmt']},"
                 f"settb={source['time_base']},setpts=(PTS-STARTPTS)*{scale}+{times[begin]}/TB[retake];"
-                f"[0:v:0][retake]blend=all_expr=B:enable='{enable}'[picture]"
+                f"[0:v:0][retake]blend=all_expr=B{gate}[picture]"
             )
             inputs += [*MEDIA_INPUT, "-i", replacement]
             details = dict(

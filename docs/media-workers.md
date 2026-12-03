@@ -28,7 +28,7 @@ Each round reviews the decoded take, records findings against frames, generates 
 
 Visual review uses the installed Ollama vision model named by `STUDIO_OLLAMA_VISION_MODEL`, consecutive frame windows, whole-shot context and local image measurements. Motion blending can flag ordinary filmed movement as uncertain. Technical mode measures isolated luminance flashes and repeated pictures. It can repair an isolated flash with FFmpeg alone. Performance retakes and new take generation require the local video worker. These scores describe the enabled checks. Editorial selection and approval remain separate.
 
-The job API accepts `POST /api/projects/{pid}/shots/{sid}/repair-loop` with the current project version. Poll `GET /api/projects/{pid}/jobs/{jid}` for frame evidence, uncertainty, starting and best ratios, rejected attempts, playable takes and a JSON report. Use the normal job cancel endpoint to stop further rounds. The worker checkpoints generated takes before review and counts interrupted generations against the cap.
+The job API accepts `POST /api/projects/{pid}/shots/{sid}/repair-loop` with the current project version. Poll `GET /api/projects/{pid}/jobs/{jid}` for frame evidence, uncertainty, starting and best ratios, rejected attempts, playable takes and a JSON report. Use the normal job cancel endpoint to stop further rounds. The worker checkpoints generated takes before review and counts interrupted generations against the cap. A malformed response for part of a shot marks those frames unassessed. If a review fails, **Retry review of saved take** reuses the saved video and its original repair budget.
 
 ## Edit audio ingredients
 
