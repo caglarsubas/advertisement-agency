@@ -1,0 +1,13 @@
+.git
+.venv
+data
+frontend/node_modules
+frontend/dist
+.env*
+__pycache__
+.pytest_cache
+docs/deep-search
+frontend/test-results
+**/.DS_Store
+**/__pycache__
+.ruff_cache

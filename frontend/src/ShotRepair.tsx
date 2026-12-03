@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState } from "react";
+import { api, pictureFor, projectPath, titleOf } from "./types";
+import type { Aspect, Language, ProjectTools, Shot } from "./types";
+import { Field } from "./ui";
+import FrameRegion, { validRegion } from "./FrameRegion";
+import KnownDefects, { technicalCategory, validFinding } from "./KnownDefects";
+import type { FrameFinding } from "./KnownDefects";
+type Iteration = {
+  iteration: number;
+  mistake_ratio: number;
+  affected_frames: number;
+  frame_count: number;
+  fps: number;
+  frame_times?: number[];
+  duration_seconds?: number;
+  unassessed_frames: number;
+  retained: boolean;
+  findings: (FrameFinding & { origin?: string })[];
+  unassessed_ranges?: [number, number][];
+  scene_comparison?: { requires_review: boolean; reason: string };
+};
+type RepairJob = {
+  id: string;
+  kind: string;
+  shot_id: string;
+  aspect: Aspect;
+  status: string;
+  mode: "visual" | "technical";
+  max_iterations: number;
+  target_reduction: number;
+  created_at: string;
+  error?: string;
+  can_retry_review?: boolean;
+  files?: Record<string, string>;
+  result?: {
+    history: Iteration[];
+    interrupted_iterations?: number[];
+    verification_gaps?: FrameFinding[];
+    editorial_notes?: string[];
+    baseline_ratio?: number;
+    best_ratio?: number;
+    best_iteration?: number;
+    relative_reduction?: number;
+    stop_reason?: string;
+    asset_id?: string;
+  };
+};
+const percent = (ratio: number) =>
+  new Intl.NumberFormat(undefined, {
+    style: "percent",
+    maximumFractionDigits: 2,
+  }).format(ratio);
+const pending = (job: RepairJob) => ["queued", "running"].includes(job.status);
+const takeName = (index: number) =>
+  index === 0 ? "Baseline" : "Repair " + index;
+const stopLabels: Record<string, string> = {
+  baseline_clear: "No measured defects in the baseline",
+  target_reached: "Reduction target reached",
+  iteration_limit: "Repair limit reached",
+  review_inconclusive: "Review inconclusive",
+};
+
+function evidenceUrl(file: string, item: Iteration, finding: FrameFinding) {
+  const start =
+    item.frame_times?.[finding.start_frame] ?? finding.start_frame / item.fps;
+  const next = finding.end_frame + 1;
+  const end =
+    (next === item.frame_count
+      ? item.duration_seconds
+      : item.frame_times?.[next]) ?? next / item.fps;
+  return file + "#t=" + start.toFixed(6) + "," + end.toFixed(6);
+}
+
+function RepairResults({ job }: { job: RepairJob }) {
+  const result = job.result;
+  const history = result?.history ?? [];
+  const interrupted = result?.interrupted_iterations ?? [];
+  return (
+    <div className="repair-results">
+      <p role="status">
+        <strong>
+          {job.status === "completed" && result?.stop_reason
+            ? (stopLabels[result.stop_reason] ?? titleOf(result.stop_reason))
+            : titleOf(job.status)}
+        </strong>
+        {" · "}
+        {job.mode === "technical" ? "Technical review" : "Visual review"}
+        {pending(job) &&
+          history.length > 0 &&
+          " · " +
+            (history.length - 1 + interrupted.length) +
+            " of " +
+            job.max_iterations +
+            " repair attempts used"}
+      </p>
+      {job.error && <p role="alert">{job.error}</p>}
+      {!!result?.editorial_notes?.length && (
+        <div>
+          <strong>Editorial notes on the starting take</strong>
+          <ul>
+            {result.editorial_notes.map((note, i) => (
+              <li key={i}>{note}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!!result?.verification_gaps?.length && (
+        <div>
+          <strong>Known defects the reviewer could not verify</strong>
+          <ul>
+            {result.verification_gaps.map((finding, i) => (
+              <li key={i}>
+                Frames {finding.start_frame}–{finding.end_frame} ·{" "}
+                {titleOf(finding.category)} · {finding.description}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {interrupted.length > 0 && (
+        <p>Interrupted repair attempts · {interrupted.join(", ")}</p>
+      )}
+      {result && history.length > 0 && (
+        <>
+          <dl className="measure-list">
+            <div>
+              <dt>Baseline defect ratio</dt>
+              <dd>
+                {result.baseline_ratio == null
+                  ? "Pending"
+                  : percent(result.baseline_ratio)}
+              </dd>
+            </div>
+            <div>
+              <dt>Best defect ratio</dt>
+              <dd>
+                {result.best_ratio == null
+                  ? "Pending"
+                  : percent(result.best_ratio)}
+              </dd>
+            </div>
+            <div>
+              <dt>Relative reduction</dt>
+              <dd>
+                {result.relative_reduction == null
+                  ? "Unavailable"
+                  : percent(result.relative_reduction)}{" "}
+                (target {percent(job.target_reduction)})
+              </dd>
+            </div>
+          </dl>
+          {history.map((item) => (
+            <details className="evidence-row" key={item.iteration}>
+              <summary>
+                {takeName(item.iteration)} · {percent(item.mistake_ratio)}
+                {item.iteration === result.best_iteration &&
+                  " · Best measured take"}
+                {!item.retained && " · Earlier take kept"}
+              </summary>
+              <p>
+                {item.affected_frames} affected of {item.frame_count} frames ·{" "}
+                {item.unassessed_frames} unassessed
+              </p>
+              {item.scene_comparison?.requires_review && <p>{item.scene_comparison.reason}</p>}
+              {job.files?.["take_" + item.iteration] && (
+                <a href={job.files["take_" + item.iteration]} target="_blank" rel="noreferrer">Watch this take</a>
+              )}
+              {!!item.unassessed_ranges?.length && (
+                <p>Frames needing review · {item.unassessed_ranges.map(([a, b]) => a === b ? a : a + "–" + b).join(", ")}</p>
+              )}
+              {item.findings.length > 0 && (
+                <ul>
+                  {item.findings.map((finding, i) => (
+                    <li key={i}>
+                      <strong>
+                        {finding.start_frame === finding.end_frame
+                          ? "Frame " + finding.start_frame
+                          : "Frames " +
+                            finding.start_frame +
+                            "–" +
+                            finding.end_frame}
+                      </strong>
+                      {" · "}
+                      {titleOf(finding.category)}
+                      {" · "}
+                      {titleOf(finding.severity)}
+                      {" · "}
+                      {finding.origin === "editor" ? "Editor" : "Detected"}
+                      <p>{finding.description}</p>
+                      {job.files?.["take_" + item.iteration] &&
+                        item.fps > 0 && (
+                          <a
+                            href={evidenceUrl(
+                              job.files["take_" + item.iteration],
+                              item,
+                              finding,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View flagged frames
+                          </a>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          ))}
+        </>
+      )}
+      {job.files?.best_video && (
+        <video
+          className="repair-preview"
+          src={
+            job.files["take_" + result?.best_iteration] ?? job.files.best_video
+          }
+          controls
+          preload="metadata"
+          aria-label="Best measured take"
+        />
+      )}
+      {job.files?.report && (
+        <a className="asset-link" href={job.files.report}>
+          Download repair report
+        </a>
+      )}
+    </div>
+  );
+}
+
+type Props = Pick<ProjectTools, "p" | "busy" | "run" | "reload"> & {
+  shot: Shot;
+  aspect: Aspect;
+  language: Language;
+  dirty: boolean;
+};
+
+export default function ShotRepair({
+  p,
+  busy,
+  run,
+  reload,
+  shot,
+  aspect,
+  language,
+  dirty,
+}: Props) {
+  const videos = p.assets.filter((asset) =>
+    asset.media_type.startsWith("video/"),
+  );
+  const selectedVideo = videos.find(
+    (asset) => asset.id === pictureFor(shot, aspect),
+  );
+  const [source, setSource] = useState<string | null>(null);
+  const sourceId = source ?? selectedVideo?.id ?? "";
+  const sourceVideo = videos.find((asset) => asset.id === sourceId);
+  const exceedsDuration = sourceId
+    ? Number(sourceVideo?.duration_seconds) > 15.001
+    : shot.duration > 15;
+  const [customInstruction, setInstruction] = useState<string | null>(null);
+  const instruction = customInstruction ?? shot.description.slice(0, 3000);
+  const [mode, setMode] = useState<RepairJob["mode"]>("visual");
+  const [limit, setLimit] = useState("10");
+  const [target, setTarget] = useState("50");
+  const [useRegion, setUseRegion] = useState(false);
+  const [bounds, setBounds] = useState([25, 25, 75, 75]);
+  const focus = useRegion && mode === "visual";
+  const [defectsBySource, setDefectsBySource] = useState<
+    Record<string, FrameFinding[]>
+  >({});
+  const known = defectsBySource[sourceId] ?? [];
+  const validKnown = known.every(
+    (item) =>
+      validFinding(item) &&
+      (mode === "visual" || technicalCategory(item.category)),
+  );
+  const [open, setOpen] = useState(false);
+  const [jobs, setJobs] = useState<RepairJob[]>([]);
+  const [selected, setSelected] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [watchError, setWatchError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const base = projectPath(p, "/jobs");
+  const job = jobs.find((item) => item.id === selected) ?? jobs[0];
+  const activeIds = jobs
+    .filter(pending)
+    .map((item) => item.id)
+    .sort()
+    .join(",");
+  const editor = useRef({ dirty, reload });
+  useEffect(() => {
+    editor.current = { dirty, reload };
+  }, [dirty, reload]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setLoaded(false);
+    const query = new URLSearchParams({
+      kind: "repair-loop",
+      shot_id: shot.id,
+    });
+    api<RepairJob[]>(base + "?" + query)
+      .then((all) => {
+        if (!live) return;
+        setJobs(
+          all.filter(
+            (item) =>
+              item.kind === "repair-loop" &&
+              item.shot_id === shot.id &&
+              item.aspect === aspect,
+          ),
+        );
+        setLoaded(true);
+        setWatchError("");
+      })
+      .catch((error: Error) => {
+        if (live) setWatchError(error.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open, refresh, base, shot.id, aspect]);
+  useEffect(() => {
+    if (!open || !loaded || !activeIds) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      try {
+        const updates = await Promise.all(
+          activeIds.split(",").map((id) => api<RepairJob>(base + "/" + id)),
+        );
+        if (!live) return;
+        setJobs((current) =>
+          current.map(
+            (item) => updates.find((next) => next.id === item.id) ?? item,
+          ),
+        );
+        setWatchError("");
+        if (
+          !editor.current.dirty &&
+          updates.some((item) => !pending(item) && item.result?.asset_id)
+        ) {
+          await editor.current.reload();
+        }
+        if (live && updates.some(pending)) timer = setTimeout(check, 2000);
+      } catch (error) {
+        if (live) setWatchError((error as Error).message);
+      }
+    }
+    timer = setTimeout(check, 1500);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [open, loaded, activeIds, base]);
+
+  const start = () =>
+    run(async () => {
+      const queued = await api<RepairJob>(
+        projectPath(
+          p,
+          "/shots/" + encodeURIComponent(shot.id) + "/repair-loop",
+        ),
+        "POST",
+        {
+          version: p.version,
+          aspect,
+          language,
+          instruction: instruction.trim(),
+          mode,
+          source_asset_id: sourceId || null,
+          max_iterations: Number(limit),
+          target_reduction: Number(target) / 100,
+          ...(focus && { region: bounds.map((v) => v / 100) }),
+          ...(sourceId &&
+            known.length && {
+              confirmed_findings: known.map((item) => ({
+                ...item,
+                description: item.description.trim(),
+              })),
+            }),
+        },
+      );
+      setJobs((current) => [
+        queued,
+        ...current.filter((item) => item.id !== queued.id),
+      ]);
+      setSelected(queued.id);
+    }, "Repair loop queued");
+  const updateJob = (id: string, action: "cancel" | "retry-review") =>
+    run(async () => {
+      await api(base + "/" + id + "/" + action, "POST");
+      setRefresh((value) => value + 1);
+    });
+  return (
+    <details
+      className="inset repair-loop"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Review and repair video</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void start();
+        }}
+      >
+        <Field
+          label="Starting take"
+          hint="A whole video take or a new shot up to 15 seconds."
+        >
+          <select value={sourceId} onChange={(e) => setSource(e.target.value)}>
+            <option value="">Generate a new video from the shot</option>
+            {videos.map((asset) => (
+              <option key={asset.id} value={asset.id}>
+                {asset.name}
+                {asset.id === selectedVideo?.id && " · selected picture"}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          label="Review method"
+          hint={
+            mode === "technical"
+              ? "Checks for isolated flashes and frozen motion."
+              : "Checks action, anatomy and contact across consecutive frames with the visual reviewer."
+          }
+        >
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value as RepairJob["mode"])}
+          >
+            <option value="visual">
+              Visual continuity and technical defects
+            </option>
+            <option value="technical">Technical frame defects only</option>
+          </select>
+        </Field>
+        <Field
+          label="Action to preserve"
+          hint="Describe what must stay visible and physically consistent through the shot."
+        >
+          <textarea
+            required
+            maxLength={3000}
+            rows={3}
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+          />
+        </Field>
+        {mode === "visual" && (
+          <fieldset className="region-editor">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={useRegion}
+                onChange={(e) => setUseRegion(e.target.checked)}
+              />{" "}
+              Magnify a region for visual review
+            </label>
+            {focus && (
+              <FrameRegion bounds={bounds} onChange={setBounds}>
+                {sourceVideo && (
+                  <video
+                    src={sourceVideo.url}
+                    controls
+                    preload="metadata"
+                    aria-label="Review region on starting take"
+                  />
+                )}
+              </FrameRegion>
+            )}
+          </fieldset>
+        )}
+        {sourceId && (
+          <KnownDefects
+            findings={known}
+            technical={mode === "technical"}
+            onChange={(items) =>
+              setDefectsBySource((current) => ({
+                ...current,
+                [sourceId]: items,
+              }))
+            }
+          />
+        )}
+        <div className="pair">
+          <Field
+            label="Target reduction (%)"
+            hint="Relative decrease in the share of frames with confirmed defects."
+          >
+            <input
+              required
+              type="number"
+              min="0"
+              max="100"
+              step="any"
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+            />
+          </Field>
+          <Field label="Maximum repairs" hint="After the baseline review.">
+            <input
+              required
+              type="number"
+              min="1"
+              max="10"
+              step="1"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+            />
+          </Field>
+        </div>
+        {dirty && (
+          <p className="muted">Save the shot edits before starting a repair.</p>
+        )}
+        {exceedsDuration && (
+          <p role="alert">
+            This take exceeds the 15-second limit. Choose a shorter take.
+          </p>
+        )}
+        <button
+          type="submit"
+          disabled={
+            busy ||
+            dirty ||
+            !loaded ||
+            !!activeIds ||
+            !instruction.trim() ||
+            Number(target) <= 0 ||
+            exceedsDuration ||
+            !validKnown ||
+            (focus && !validRegion(bounds))
+          }
+        >
+          Start review and repair
+        </button>
+      </form>
+      {watchError && (
+        <div role="alert">
+          <p>{watchError}</p>
+          <button
+            type="button"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            Retry job status
+          </button>
+        </div>
+      )}
+      {job && (
+        <div className="top-gap">
+          {jobs.length > 1 && (
+            <Field label="Repair run">
+              <select
+                value={job.id}
+                onChange={(e) => setSelected(e.target.value)}
+              >
+                {jobs.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {new Date(item.created_at).toLocaleString()} ·{" "}
+                    {titleOf(item.status)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <RepairResults job={job} />
+          {pending(job) && (
+            <button
+              type="button"
+              disabled={busy}
+                onClick={() => void updateJob(job.id, "cancel")}
+            >
+              Cancel repair loop
+            </button>
+          )}
+          {job.can_retry_review && (
+            <button type="button" disabled={busy} onClick={() => void updateJob(job.id, "retry-review")}>
+              Retry review of saved take
+            </button>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}

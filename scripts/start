@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+uv sync --locked
+npm --prefix frontend ci --no-audit --no-fund
+npm --prefix frontend run build
+runtime_flags=()
+if [[ -f .env.local ]]; then
+  runtime_flags=(--env-file .env.local)
+fi
+exec uv run --no-sync "${runtime_flags[@]}" uvicorn studio.api:app --host 127.0.0.1 --port "$(printenv STUDIO_PORT || echo 8000)"
