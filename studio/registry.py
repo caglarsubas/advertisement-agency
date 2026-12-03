@@ -60,16 +60,20 @@ def generation_checks(doc, c, territory="TR", aspect=None):
             "hosted-generation",
         }:
             continue
-        info = (a.get("provenance") or {}).get("generation", {})
-        generated[
-            (
-                info.get("model", ""),
-                info.get("revision", ""),
-                "hosted_route"
-                if info.get("immutable_revision") is False
-                else "immutable",
-            )
-        ] = a["name"]
+        provenance = a.get("provenance") or {}
+        for info in [
+            provenance.get("generation", {}),
+            *provenance.get("generation_chain", []),
+        ]:
+            generated[
+                (
+                    info.get("model", ""),
+                    info.get("revision", ""),
+                    "hosted_route"
+                    if info.get("immutable_revision") is False
+                    else "immutable",
+                )
+            ] = a["name"]
     if not generated:
         return []
     rows = c.execute(

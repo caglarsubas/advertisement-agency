@@ -31,6 +31,8 @@ For a live-action brief, storyboard what a person physically does, the object th
 
 Select **Require a full-length video take for every shot** when rendering the proof. Watch the complete cut at normal speed and inspect facial, hand and prop continuity across contact and release. A moving camera or a difference between successive frames cannot establish that an actor performed the action. Compare generated performances with a separately identified filmed reference when judging realism.
 
+The ad pilot now includes an iterative shot-repair worker. Generate a baseline, inspect the delivered frames, and test revised takes against the same reviewer and original timing. The studio keeps the best measured take and a history of rejected attempts. Use the café handoff to qualify the system against both known hand defects and genuine filmed motion. An improvement in the automated ratio still requires an editor to verify the decisive action. [Shot repair workflow](media-workers.md#review-and-repair-a-video-take)
+
 ## Architecture and sourcing decisions
 
 - **Own the production record.** Keep versioned projects, series, scenes, shots, references, approvals, rights, spend and artifact lineage under studio control. Use content-addressed media, durable jobs and separate CPU/GPU workers. Exchange scripts through Fountain and edits through OpenTimelineIO with relinkable media. Use the full studio recovery procedure to preserve history and evidence. Exercise both handoffs with an independent editor. [Studio operations](../README.md) · [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/)

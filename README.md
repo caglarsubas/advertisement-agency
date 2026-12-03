@@ -20,6 +20,8 @@ Open [the local studio](http://127.0.0.1:8000). The interactive API reference is
 
 For connected productions, keep shared characters, locations and continuity in a series collection. Assign sequences, lock approved sections and preserve alternate cuts. Cost and qualification records distinguish render capacity, creative acceptance and buyer decisions. See [long-form production](docs/long-form.md).
 
+For motion defects, open **Review and repair video** on the saved storyboard shot. The worker can generate the first take or start from an existing clip, locate suspect frames, and test up to ten repairs against the baseline. Each run exposes the best measured take and its frame-level evidence. [Repair workflow and stop conditions](docs/media-workers.md#review-and-repair-a-video-take)
+
 ## AI connections
 
 The studio runs its core editorial, preview, review and export pipeline offline. An installed Ollama model provides local writing. Separate local workers supply optional generative image, motion and voice capabilities. The Connections panel shows available assistant routes. Local generation reports missing checkpoints or runtimes before a job starts.

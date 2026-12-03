@@ -13,6 +13,8 @@ from .domain import check_voice_consent, cleared_snapshot, identifier, quality
 from .registry import generation_checks
 from .storage import materialize, records, revisions, store
 
+JOB_KINDS = ("render", "generation", "repair-loop")
+
 
 def mark(conn, row, state, data):
     conn.execute(
@@ -54,7 +56,7 @@ def next_jobs():
         rows = c.execute(
             select(records.c.id, records.c.project_id, records.c.state, records.c.data)
             .where(
-                records.c.kind.in_(["render", "generation"]),
+                records.c.kind.in_(JOB_KINDS),
                 records.c.state.in_(["queued", "running"]),
             )
             .order_by(records.c.timestamp)
@@ -105,6 +107,11 @@ def run_one(pid, rid):
             materialize(doc) as paths,
         ):
             out = Path(tmp)
+            if kind == "repair-loop":
+                from .repair_loop import run_repair_loop
+
+                run_repair_loop(db, pid, rid, token, doc, paths, out)
+                return
             if kind == "render":
                 from .media import render_project
 
@@ -274,7 +281,9 @@ def run_one(pid, rid):
                     "failed",
                     dict(
                         row["data"],
-                        outputs={k: v for k, v in outputs.items() if k == "qc_report"},
+                        outputs=row["data"].get("outputs", {})
+                        if kind == "repair-loop"
+                        else {k: v for k, v in outputs.items() if k == "qc_report"},
                         error=str(exc)[:900] or type(exc).__name__,
                     ),
                 )

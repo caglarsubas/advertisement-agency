@@ -1,0 +1,536 @@
+"""Review decoded shot frames and count the union of visible defect intervals."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+import os
+import subprocess
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Literal
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ..providers import _allow, connectors
+from ..providers.assets import _decode
+from .media_io import _probe
+from .shot_repair import _picture
+
+
+REVIEW_REVISION = "shot-frame-review-v1"
+MAX_FRAMES = 1200
+WINDOW = 8
+
+
+class VisualFinding(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    category: Literal[
+        "anatomy",
+        "contact",
+        "object_continuity",
+        "motion",
+        "scene_continuity",
+        "action",
+    ]
+    start_frame: int
+    end_frame: int
+    severity: Literal["minor", "major", "critical"]
+    description: str = Field(min_length=4, max_length=600)
+
+
+class WindowReport(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    verdict: Literal["clear", "defect", "uncertain"]
+    observation: str = Field(min_length=4, max_length=600)
+    findings: list[VisualFinding] = Field(max_length=24)
+    uncertain_frames: list[int] = Field(max_length=WINDOW)
+
+
+def _runs(numbers):
+    result = []
+    for n in sorted(set(numbers)):
+        if result and result[-1][1] + 1 == n:
+            result[-1][1] = n
+        else:
+            result.append([n, n])
+    return result
+
+
+def _region_view(image, region):
+    if not region:
+        return image
+    w, h = image.size
+    return image.crop(
+        (
+            math.floor(region[0] * w),
+            math.floor(region[1] * h),
+            math.ceil(region[2] * w),
+            math.ceil(region[3] * h),
+        )
+    )
+
+
+def _blend_hints(samples, fps, frame_times=None):
+    """Queue intermediate exposures resembling two poses. Actual motion blur can do this too."""
+    stride = max(1, round(fps * 0.125))
+    flagged = []
+    for i in range(1, len(samples) - 1):
+        if frame_times:
+            before = bisect_right(frame_times, frame_times[i] - 0.125) - 1
+            after = bisect_left(frame_times, frame_times[i] + 0.125)
+        else:
+            before, after = i - stride, i + stride
+        if before < 0 or after >= len(samples):
+            continue
+        endpoints = zip(samples[before], samples[i], samples[after])
+        # Concentrate on pixels that changed substantially between the two poses.
+        deltas = [(c - a, b - a) for a, b, c in endpoints if abs(c - a) >= 40]
+        if len(deltas) < max(32, len(samples[i]) * 0.02):
+            continue
+        brightened = sum(d > 0 for d, _ in deltas)
+        if min(brightened, len(deltas) - brightened) < len(deltas) / 8:
+            continue  # A uniform exposure ramp does not establish a moving contour.
+        energy = sum(d * d for d, _ in deltas)
+        mix = sum(d * b for d, b in deltas) / energy
+        if not 0.25 <= mix <= 0.75:
+            continue
+        error = sum((b - mix * d) ** 2 for d, b in deltas)
+        intermediate = sum(min(abs(b), abs(b - d)) >= 12 for d, b in deltas)
+        if error <= energy / 9 and intermediate >= len(deltas) / 2:
+            flagged.append(i)
+    return [
+        {
+            "category": "possible_blended_motion",
+            "severity": "minor",
+            "start_frame": start,
+            "end_frame": end,
+            "description": "Changing contours resemble a blend of earlier and later poses. Inspect for ghosting or natural motion blur.",
+        }
+        for start, end in _runs(flagged)
+    ]
+
+
+def _technical(frames, fps, *, check_blends, region, timing):
+    picture_digest = hashlib.sha256()
+    means = []
+    digests = []
+    samples = []
+    for path in frames:
+        with Image.open(path) as image:
+            picture_digest.update(f"{image.width}x{image.height}:".encode())
+            picture_digest.update(image.convert("RGB").tobytes())
+            gray = image.convert("L").resize((128, 72), Image.Resampling.BOX)
+            means.append(ImageStat.Stat(gray).mean[0])
+            if check_blends:
+                roi = (
+                    _region_view(image, region)
+                    .convert("L")
+                    .resize((128, 72), Image.Resampling.BOX)
+                )
+                samples.append(roi.tobytes())
+            digests.append(hashlib.sha256(gray.tobytes()).digest())
+
+    findings = []
+    for i in range(1, len(frames) - 1):
+        before, current, after = means[i - 1 : i + 2]
+        if (
+            abs(before - after) < 12
+            and min(abs(current - before), abs(current - after)) >= 35
+        ):
+            findings.append(
+                {
+                    "category": "luminance_flash",
+                    "severity": "major",
+                    "start_frame": i,
+                    "end_frame": i,
+                    "description": f"Mean luminance changes {before:.0f} → {current:.0f} → {after:.0f} in adjacent frames.",
+                }
+            )
+    repeated = [i for i in range(1, len(frames)) if digests[i] == digests[i - 1]]
+    frame_times = timing.get("frame_times")
+    for first, last in _runs(repeated):
+        if frame_times:
+            end = (
+                frame_times[last + 1]
+                if last + 1 < len(frames)
+                else timing["duration_seconds"]
+            )
+            repeated_seconds = end - frame_times[first]
+        else:
+            repeated_seconds = (last - first + 1) / fps
+        if repeated_seconds >= 0.5:
+            findings.append(
+                {
+                    "category": "freeze",
+                    "severity": "major",
+                    "start_frame": first,
+                    "end_frame": last,
+                    "description": "The decoded luminance image repeats for at least half a second during the motion shot.",
+                }
+            )
+    return findings, picture_digest.hexdigest(), _blend_hints(samples, fps, frame_times)
+
+
+def _vision_model():
+    route = connectors.ROUTES["ollama"]
+    _allow(route)
+    model = os.getenv("STUDIO_OLLAMA_VISION_MODEL", "qwen3-vl:8b-instruct")
+    if not model or len(model) > 128 or model.casefold().endswith("cloud"):
+        raise ValueError("Select an installed local vision model.")
+    if "vision" not in connectors.check_model(route, model, ""):
+        raise ValueError("The configured local reviewer requires vision support.")
+    tags = connectors._request(route, "", "/api/tags").get("models", [])
+    names = {model, model + ":latest"}
+    digest = next(
+        (
+            t.get("digest")
+            for t in tags
+            if t.get("name") in names or t.get("model") in names
+        ),
+        None,
+    )
+    if not digest:
+        raise ValueError("Could not identify the installed visual review weights.")
+    return model, digest
+
+
+def _paste(sheet, path, box, region=None):
+    with Image.open(path) as image:
+        image = _region_view(image, region)
+        x, y, width, height = box
+        image = ImageOps.contain(image, (width, height), Image.Resampling.LANCZOS)
+        sheet.paste(
+            image, (x + (width - image.width) // 2, y + (height - image.height) // 2)
+        )
+
+
+def _window_image(frames, first, last, region):
+    indices = list(range(max(0, first - 1), min(len(frames), last + 2)))
+    width, height = 384, 216
+    row_height = height + 20
+    header = 132
+    rows = math.ceil(len(indices) / 3)
+    sheet = Image.new("RGB", (3 * width, header + rows * row_height), "#151515")
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default(size=16)
+    for col, idx in enumerate((first, (first + last) // 2, last)):
+        _paste(sheet, frames[idx], (col * width, 0, width, header - 20))
+        draw.text(
+            (col * width + 5, header - 17),
+            f"Context | frame {idx}",
+            fill="white",
+            font=font,
+        )
+    for i, idx in enumerate(indices):
+        x, y = (i % 3) * width, header + (i // 3) * row_height
+        _paste(sheet, frames[idx], (x, y, width, height), region)
+        label = f"Frame {idx}" + (" (context)" if idx < first or idx > last else "")
+        draw.text((x + 5, y + height), label, fill="white", font=font)
+    output = BytesIO()
+    sheet.save(output, "JPEG", quality=91)
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def _visual_window(frames, first, last, instruction, region, model):
+    prompt = (
+        f"Inspect adjacent frames {first}–{last} inclusive of a video, in reading order. The top strip shows "
+        "the full scene at the beginning, middle and end of THIS window. Use the larger panels for pixel evidence. "
+        "Look closely at transitions, not just at whether two endpoints resemble plausible poses. Consider "
+        "changing digit silhouettes, doubled or translucent contours, object identity, contact and release, "
+        "weight-bearing, motion, and background continuity. Natural overlap, ordinary blur or motion is clear. "
+        "Choose verdict clear if you see no specific visible error and return findings=[]. Choose uncertain when "
+        "you cannot resolve the action or a suspected error, and list those frame numbers in uncertain_frames. "
+        "Choose defect only if you can point to a visible error in specific frames. Identify the affected body "
+        "part or object and describe the observable change from one frame to the next in one short sentence. "
+        "Include only demonstrably affected frames in each finding. If a movement is plausible, expected or "
+        "imperceptible, do not list it. Critical means a broken main action, major disrupts continuity, "
+        "minor is a visible cosmetic defect. Never count a hidden finger as missing. The shot brief below "
+        "describes intentions, not observations. Do not assume that the stated action occurred.\n"
+        + instruction
+    )
+    response = connectors._request(
+        connectors.ROUTES["ollama"],
+        "",
+        "/api/chat",
+        {
+            "model": model,
+            "stream": False,
+            "format": WindowReport.model_json_schema(),
+            "messages": [
+                {
+                    "role": "user",
+                    "content": prompt,
+                    "images": [_window_image(frames, first, last, region)],
+                }
+            ],
+            "options": {"temperature": 0, "seed": 42, "num_predict": 1500},
+        },
+    )
+    try:
+        if response.get("done_reason") == "length":
+            raise ValueError()
+        result = WindowReport.model_validate_json(response["message"]["content"])
+        if any(not first <= n <= last for n in result.uncertain_frames):
+            raise ValueError()
+        if any(
+            not first <= f.start_frame <= f.end_frame <= last for f in result.findings
+        ):
+            raise ValueError()
+    except (KeyError, TypeError, ValueError, ValidationError):
+        raise ValueError(
+            f"The visual reviewer returned an incomplete or invalid assessment for frames {first}–{last}."
+        ) from None
+    contradictory = (
+        (result.verdict == "clear" and (result.findings or result.uncertain_frames))
+        or (result.verdict == "defect" and not result.findings)
+        or (result.verdict == "uncertain" and not result.uncertain_frames)
+    )
+    if contradictory:
+        return WindowReport(
+            verdict="uncertain",
+            observation="The model's verdict and evidence disagree.",
+            findings=[],
+            uncertain_frames=list(range(first, last + 1)),
+        )
+    return result
+
+
+def _scene_signature(frames):
+    # Sparse, full-frame color/layout evidence remains independent of the defect-review crop.
+    indices = sorted({round(i * (len(frames) - 1) / 8) for i in range(9)})
+    tiles = []
+    for i in indices:
+        with Image.open(frames[i]) as frame:
+            spatial = (
+                frame.convert("RGB")
+                .resize((8, 6), Image.Resampling.BOX)
+                .convert("YCbCr")
+            )
+            tiles.append(base64.b64encode(spatial.tobytes()).decode("ascii"))
+    return {"method": "spatial-ycbcr-v1", "frame_indices": indices, "tiles": tiles}
+
+
+def _different_scene_sample(a, b):
+    # Correlation compares coarse placement of light/dark regions despite exposure changes.
+    luma_a, luma_b = a[::3], b[::3]
+    n = len(luma_a)
+    mean_a, mean_b = sum(luma_a) / n, sum(luma_b) / n
+    delta_a = [y - mean_a for y in luma_a]
+    delta_b = [y - mean_b for y in luma_b]
+    sd_a = math.sqrt(sum(y * y for y in delta_a) / n)
+    sd_b = math.sqrt(sum(y * y for y in delta_b) / n)
+    chroma_shift = (
+        sum(
+            math.hypot(a[i + 1] - b[i + 1], a[i + 2] - b[i + 2])
+            for i in range(0, len(a), 3)
+        )
+        / n
+    )
+    if min(sd_a, sd_b) < 6:
+        return max(sd_a, sd_b) >= 24 or chroma_shift >= 40
+    correlation = sum(u * v for u, v in zip(delta_a, delta_b)) / (n * sd_a * sd_b)
+    return (correlation < 0.5 and chroma_shift >= 24) or (
+        correlation < 0.05 and min(sd_a, sd_b) >= 20
+    )
+
+
+def compare_scene_signatures(reference_signature, candidate_signature):
+    """Flag a persistent large change to a shot's layout/palette for editorial review."""
+    invalid = {
+        "requires_review": True,
+        "sample_count": 0,
+        "changed_samples": 0,
+        "changed_frame_indices": [],
+        "reason": "Scene-preservation evidence is missing or incompatible.",
+    }
+    try:
+        a, b = reference_signature, candidate_signature
+        indices = a["frame_indices"]
+        if (
+            a["method"] != "spatial-ycbcr-v1"
+            or b["method"] != a["method"]
+            or b["frame_indices"] != indices
+            or not 1 <= len(indices) <= 9
+            or len(a["tiles"]) != len(indices)
+            or len(b["tiles"]) != len(indices)
+        ):
+            return invalid
+        changed = []
+        for i, left, right in zip(indices, a["tiles"], b["tiles"]):
+            pair = [base64.b64decode(v, validate=True) for v in (left, right)]
+            if any(len(tile) != 8 * 6 * 3 for tile in pair):
+                return invalid
+            if _different_scene_sample(*pair):
+                changed.append(i)
+    except (KeyError, TypeError, ValueError):
+        return invalid
+    flagged = len(changed) * 3 >= len(indices) * 2
+    return {
+        "requires_review": flagged,
+        "sample_count": len(indices),
+        "changed_samples": len(changed),
+        "changed_frame_indices": changed,
+        "reason": "The original shot's broad layout or palette changed across most samples."
+        if flagged
+        else "No persistent gross change in the sampled layout and palette.",
+    }
+
+
+def _frame_timing(path, count):
+    picture = _picture(path)
+    times = picture["times"]
+    if len(times) != count:
+        raise ValueError("Decoded frame count differs from the presentation timeline.")
+    offsets = [t - times[0] for t in times]
+    duration = picture["duration"]
+    # Canonical exact fractions compare equivalent timestamps across container time bases.
+    key = ";".join(str(t) for t in [*offsets, duration]).encode("ascii")
+    fps = count / duration
+    timing = {
+        "fps": float(fps),
+        "duration_seconds": float(duration),
+        "timing_signature": hashlib.sha256(key).hexdigest(),
+    }
+    if any(t * fps != i for i, t in enumerate(offsets)):
+        timing["frame_times"] = [float(t) for t in offsets]
+    return timing
+
+
+def review_frames(
+    path: Path,
+    *,
+    instruction: str = "",
+    mode: Literal["technical", "visual"] = "visual",
+    region: tuple[float, float, float, float] | None = None,
+    check_active: Callable[[], None] | None = None,
+) -> dict:
+    """Review all displayed frames. Intervals are inclusive and overlapping findings count once."""
+    if (
+        mode not in ("technical", "visual")
+        or not isinstance(instruction, str)
+        or len(instruction) > 16000
+    ):
+        raise ValueError(
+            "Choose technical or visual review and directions up to 16,000 characters."
+        )
+    if region is not None:
+        if (
+            len(region) != 4
+            or any(not math.isfinite(v) for v in region)
+            or not 0 <= region[0] < region[2] <= 1
+            or not 0 <= region[1] < region[3] <= 1
+        ):
+            raise ValueError(
+                "Review region must be normalized left, top, right, bottom coordinates."
+            )
+        region = tuple(float(v) for v in region)
+
+    if check_active:
+        check_active()
+    path = Path(path).resolve(strict=True)
+    stream = next(
+        (s for s in _probe(path)["streams"] if s["codec_type"] == "video"), None
+    )
+    if not stream:
+        raise ValueError("A video stream is required for frame review.")
+    model, digest = _vision_model() if mode == "visual" else (None, None)
+    signature_data = [REVIEW_REVISION, mode, model, digest, region, instruction]
+    signature = hashlib.sha256(
+        json.dumps(signature_data, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    uncertain = set()
+    windows = []
+    with TemporaryDirectory(prefix="studio-frame-review-") as directory:
+        root = Path(directory)
+        _decode(
+            path,
+            [
+                "-map",
+                "0:v:0",
+                "-an",
+                "-vf",
+                "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
+                "-fps_mode",
+                "passthrough",
+                "-frames:v",
+                str(MAX_FRAMES + 1),
+                "-q:v",
+                "2",
+                str(root / "%06d.jpg"),
+            ],
+            subprocess.DEVNULL,
+            timeout=120,
+        )
+        frames = sorted(root.glob("*.jpg"))
+        count = len(frames)
+        if not 1 <= count <= MAX_FRAMES:
+            raise ValueError(
+                f"Frame review accepts a single shot of 1 to {MAX_FRAMES} frames."
+            )
+        declared = stream.get("nb_frames")
+        if declared and str(declared).isdigit() and int(declared) != count:
+            raise ValueError(
+                "Decoded frame count differs from the stream's declared frame count."
+            )
+        timing = _frame_timing(path, count)
+        scene_signature = _scene_signature(frames)
+        findings, picture_hash, hints = _technical(
+            frames,
+            timing["fps"],
+            check_blends=mode == "visual",
+            region=region,
+            timing=timing,
+        )
+        for hint in hints:
+            uncertain.update(range(hint["start_frame"], hint["end_frame"] + 1))
+
+        if mode == "visual":
+            for first in range(0, count, WINDOW):
+                if check_active:
+                    check_active()
+                last = min(count - 1, first + WINDOW - 1)
+                result = _visual_window(frames, first, last, instruction, region, model)
+                findings.extend(f.model_dump() for f in result.findings)
+                uncertain.update(result.uncertain_frames)
+                windows.append(
+                    {
+                        "start_frame": first,
+                        "end_frame": last,
+                        "verdict": result.verdict,
+                        "observation": result.observation,
+                    }
+                )
+
+    affected = {
+        i for f in findings for i in range(f["start_frame"], f["end_frame"] + 1)
+    }
+    return {
+        "frame_count": count,
+        **timing,
+        "width": stream["width"],
+        "height": stream["height"],
+        "mode": mode,
+        "model": model,
+        "model_digest": digest,
+        "review_signature": signature,
+        "picture_sha256": picture_hash,
+        "scene_signature": scene_signature,
+        "revision": REVIEW_REVISION,
+        "region": region,
+        "visual_reviewed": mode == "visual",
+        "findings": findings,
+        "review_hints": hints,
+        "affected_frames": len(affected),
+        "mistake_ratio": len(affected) / count,
+        "unassessed_frames": len(uncertain),
+        "unassessed_ranges": _runs(uncertain),
+        "windows": windows,
+    }

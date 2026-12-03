@@ -13,6 +13,8 @@ import type { Aspect, Language, ProjectTools, Provider, Shot } from "./types";
 import { Action, Empty, Field, Section, Status } from "./ui";
 import { Approval, Assistant, Media } from "./Story";
 import HostedMotion from "./HostedMotion";
+import ShotRepair from "./ShotRepair";
+import FrameRegion, { validRegion } from "./FrameRegion";
 type Props = ProjectTools & { providers: Provider[] };
 function blankShot(): Shot {
   return {
@@ -126,10 +128,7 @@ export function Boards(props: Props) {
           (a) => a.id === takeRef && a.media_type.startsWith("image/"),
         )
       : undefined;
-  const regionValid =
-    region.every((v) => Number.isFinite(v) && v >= 0 && v <= 100) &&
-    region[0] < region[2] &&
-    region[1] < region[3];
+  const regionValid = validRegion(region);
   const generate = () =>
     run(async () => {
       const j = await api<Job>(
@@ -554,53 +553,9 @@ export function Boards(props: Props) {
                     Restrict edits to a rectangle
                   </label>
                   {useRegion && (
-                    <>
-                      <div className="region-frame">
-                        <img
-                          src={regionSource.url}
-                          alt={"Edit region on " + regionSource.name}
-                        />
-                        {regionValid && (
-                          <span
-                            aria-hidden="true"
-                            style={{
-                              left: region[0] + "%",
-                              top: region[1] + "%",
-                              width: region[2] - region[0] + "%",
-                              height: region[3] - region[1] + "%",
-                            }}
-                          />
-                        )}
-                      </div>
-                      <div className="region-bounds">
-                        {["Left", "Top", "Right", "Bottom"].map((name, i) => (
-                          <Field key={name} label={name + " (%)"}>
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step=".1"
-                              value={
-                                Number.isFinite(region[i]) ? region[i] : ""
-                              }
-                              onChange={(e) =>
-                                setRegion(
-                                  region.map((v, j) =>
-                                    i === j ? e.target.valueAsNumber : v,
-                                  ),
-                                )
-                              }
-                            />
-                          </Field>
-                        ))}
-                      </div>
-                      {!regionValid && (
-                        <p role="alert">
-                          Keep the rectangle within 0–100% and give it a
-                          positive width and height.
-                        </p>
-                      )}
-                    </>
+                    <FrameRegion bounds={region} onChange={setRegion}>
+                      <img src={regionSource.url} alt={"Edit region on " + regionSource.name} />
+                    </FrameRegion>
                   )}
                 </fieldset>
               )}
@@ -638,6 +593,14 @@ export function Boards(props: Props) {
                 </button>
               )}
             </Section>
+            <ShotRepair
+              key={source.id + "/" + aspect}
+              {...props}
+              shot={source}
+              language={language}
+              aspect={aspect}
+              dirty={adjusted}
+            />
             <HostedMotion {...props} shot={source} aspect={aspect} />
             <Approval {...props} stage="boards" />
           </div>

@@ -18,6 +18,18 @@ In **Storyboard**, choose a shot and a frame. **Selected visual** assigns the sh
 
 In **Delivery**, select the frame you reviewed before recording final sign-off. Its QC and master checks follow the selected picture and its provenance, along with shared production inputs. A rights change on a portrait-only picture requires fresh clearance for the portrait cut. A change to a shared input can affect both cuts. Existing projects continue to use the shared picture, and existing whole-project sign-offs cover both frames. Each OTIO timeline can be conformed back against the selected picture for its recorded frame.
 
+## Review and repair a video take
+
+Open a saved shot in **Storyboard → Review and repair video**. Generate a new performance from the shot's direction and visual references, or start from an existing video up to 15 seconds. Describe the action the viewer must be able to follow. For a known error on an existing take, give its category and inclusive, zero-based frame range. A focus region magnifies the working area during visual review.
+
+Each round reviews the decoded take, records findings against frames, generates a candidate from the best measured take and reviews the candidate again. An isolated exposure flash can be replaced using its two neighbors. For performance defects the local motion worker receives the findings and their times. A worker with start/end conditioning can regenerate a bounded interior interval between healthy poses. A broader retake uses the shot direction and visual references. Repair output must preserve the source frame timing and geometry, and carries its existing audio.
+
+**The default stop target is a 50% relative reduction with up to 10 repair attempts after the baseline.** The defect ratio is the number of distinct frames with confirmed findings divided by all displayed frames. A drop from 20% to 10% meets the numerical target. Uncertain frames are reported separately. A candidate must use the same review settings and timeline, and the target requires a fully assessed take with no remaining critical finding. If the reviewer misses an editor-confirmed issue in the original, its disappearance from a later report cannot earn a win. Every candidate remains available for inspection at the iteration limit.
+
+Visual review uses the installed Ollama vision model named by `STUDIO_OLLAMA_VISION_MODEL`, consecutive frame windows, whole-shot context and local image measurements. Motion blending can flag ordinary filmed movement as uncertain. Technical mode measures isolated luminance flashes and repeated pictures. It can repair an isolated flash with FFmpeg alone. Performance retakes and new take generation require the local video worker. These scores describe the enabled checks. Editorial selection and approval remain separate.
+
+The job API accepts `POST /api/projects/{pid}/shots/{sid}/repair-loop` with the current project version. Poll `GET /api/projects/{pid}/jobs/{jid}` for frame evidence, uncertainty, starting and best ratios, rejected attempts, playable takes and a JSON report. Use the normal job cancel endpoint to stop further rounds. The worker checkpoints generated takes before review and counts interrupted generations against the cap.
+
 ## Edit audio ingredients
 
 In Ingredients, open an audio asset’s **Audio excerpt** action to keep a spoken phrase or sound cue. Enter start and end times in seconds. The new 24-bit PCM WAV retains the source sample rate and channels, with up to 10 milliseconds of fade at each boundary. Its record includes the usable duration, source asset ID, source checksum and sample-accurate bounds. Review its permissions before selecting it for a master. The original recording stays available.

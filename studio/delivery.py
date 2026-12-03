@@ -15,7 +15,7 @@ from starlette.background import BackgroundTask
 
 from .domain import ASPECT, LANG, Model, check_voice_consent, cleared_snapshot, quality
 from .ingredients import generation_inputs
-from .jobs import enqueue, mark, public_job
+from .jobs import JOB_KINDS, enqueue, mark, public_job
 from .registry import generation_checks
 from .series import project_context, snapshot
 from .storage import Conflict, materialize, now, records, revisions, store
@@ -75,6 +75,137 @@ class Generate(Model):
                     "An image region needs an image reference and ordered bounds between zero and one"
                 )
         return self
+
+
+class ConfirmedFinding(Model):
+    category: Literal[
+        "anatomy",
+        "contact",
+        "object_continuity",
+        "motion",
+        "scene_continuity",
+        "action",
+        "luminance_flash",
+        "freeze",
+    ]
+    start_frame: int = Field(ge=0, lt=1200)
+    end_frame: int = Field(ge=0, lt=1200)
+    description: str = Field(min_length=4, max_length=600, pattern=r"\S")
+    severity: Literal["critical", "major", "minor"] = "major"
+
+
+class RepairLoop(Model):
+    version: int = Field(ge=1)
+    source_asset_id: str | None = None
+    aspect: ASPECT = "16:9"
+    language: LANG = "en"
+    mode: Literal["visual", "technical"] = "visual"
+    instruction: str = Field(default="", max_length=3000)
+    region: tuple[float, float, float, float] | None = None
+    seed: int = Field(default=42, ge=0, lt=2**31)
+    max_iterations: int = Field(default=10, ge=1, le=10)
+    target_reduction: float = Field(default=0.5, gt=0, le=1)
+    confirmed_findings: list[ConfirmedFinding] = Field(
+        default_factory=list, max_length=12
+    )
+
+    @model_validator(mode="after")
+    def ordered_region(self):
+        for issue in self.confirmed_findings:
+            if not self.source_asset_id or issue.start_frame > issue.end_frame:
+                raise ValueError(
+                    "Bind each known defect to an existing take and an ordered frame interval."
+                )
+            if self.mode == "technical" and issue.category not in {
+                "luminance_flash",
+                "freeze",
+            }:
+                raise ValueError(
+                    "Use visual review for a known performance or continuity defect."
+                )
+        if self.region:
+            left, top, right, bottom = self.region
+            if self.mode != "visual" or not (
+                0 <= left < right <= 1 and 0 <= top < bottom <= 1
+            ):
+                raise ValueError(
+                    "Choose an ordered visual review region between zero and one."
+                )
+        return self
+
+
+@router.post(base + "/shots/{sid}/repair-loop", status_code=202)
+def repair_loop(pid: str, sid: str, body: RepairLoop):
+    series_context = project_context(pid)
+    with store().transaction() as c:
+        doc = store().project(pid, c, lock=True)
+        if doc["version"] != body.version:
+            raise Conflict("Reload the shot before starting a repair loop.")
+        shot = next((s for s in doc["shots"] if s["id"] == sid), None)
+        if not shot:
+            raise KeyError("Shot not found")
+        if body.language not in doc["languages"]:
+            raise ValueError("Choose a project language.")
+        notes = []
+        if body.source_asset_id is not None:
+            asset = next(
+                (a for a in doc["assets"] if a["id"] == body.source_asset_id), None
+            )
+            if not asset or not asset["media_type"].startswith("video/"):
+                raise ValueError(
+                    "Choose a video from this project as the starting take."
+                )
+            if (asset.get("duration_seconds") or 0) > 15.001:
+                raise ValueError("Choose a single take up to 15 seconds.")
+            defects = c.execute(
+                select(records.c.data)
+                .where(
+                    records.c.project_id == pid, records.c.kind == "continuity_defect"
+                )
+                .order_by(records.c.timestamp.desc())
+            ).scalars()
+            for defect in defects:
+                if (
+                    defect["context"].get("asset_id") == asset["id"]
+                    and defect["input"].get("shot_id") == sid
+                ):
+                    notes.append(defect["input"]["description"][:1000])
+                    if len(notes) == 6:
+                        break
+        elif shot["duration"] > 15 or not all(
+            s.strip() for s in (doc["brief"], doc["script"], shot["description"])
+        ):
+            raise ValueError(
+                "New motion needs a brief, script and directed shot up to 15 seconds."
+            )
+        inputs = generation_inputs(
+            doc,
+            shot,
+            "video",
+            body.language,
+            body.aspect,
+            series_context=series_context,
+        )
+        params = dict(
+            body.model_dump(mode="json", exclude={"version"}),
+            shot_id=sid,
+            ingredients=inputs,
+            editorial_notes=notes,
+        )
+        active = c.execute(
+            select(records).where(
+                records.c.project_id == pid,
+                records.c.kind == "repair-loop",
+                records.c.state.in_(["queued", "running"]),
+            )
+        ).mappings()
+        for job in active:
+            if (
+                job["data"]["version"] == doc["version"]
+                and job["data"]["params"] == params
+            ):
+                return public_job(job)
+        return enqueue(c, doc, "repair-loop", params)
 
 
 @router.get("/api/local-models")
@@ -188,7 +319,7 @@ def render(pid: str, body: Render):
 
 def job_row(c, pid, jid):
     row = store().lookup(c, pid, jid)
-    if row["kind"] not in {"render", "generation"}:
+    if row["kind"] not in JOB_KINDS:
         raise KeyError("Job not found")
     return row
 
@@ -201,25 +332,33 @@ def job(pid: str, jid: str):
 
 
 @router.get(base + "/jobs")
-def jobs(pid: str):
+def jobs(
+    pid: str,
+    kind: Literal["render", "generation", "repair-loop"] | None = None,
+    shot_id: str | None = None,
+):
     with store().engine.connect() as c:
         store().project(pid, c)
         rows = c.execute(
             select(records)
             .where(
                 records.c.project_id == pid,
-                records.c.kind.in_(["render", "generation"]),
+                records.c.kind.in_([kind] if kind else JOB_KINDS),
             )
             .order_by(records.c.timestamp.desc())
         ).mappings()
-        return [public_job(r) for r in rows]
+        return [
+            public_job(r)
+            for r in rows
+            if shot_id is None or r["data"]["params"].get("shot_id") == shot_id
+        ]
 
 
 @router.post(base + "/jobs/{jid}/cancel")
 def cancel(pid: str, jid: str):
     with store().transaction() as c:
         row = store().lookup(c, pid, jid, lock=True)
-        if row["kind"] not in {"render", "generation"} or row["state"] not in {
+        if row["kind"] not in JOB_KINDS or row["state"] not in {
             "queued",
             "running",
         }:
@@ -232,6 +371,7 @@ def output(row, key):
     obj = row["data"].get("outputs", {}).get(key)
     if not obj or (
         row["state"] != "completed"
+        and row["kind"] != "repair-loop"
         and not (row["state"] == "failed" and key == "qc_report")
     ):
         raise KeyError("Output not found")
@@ -239,7 +379,10 @@ def output(row, key):
         store().resolve(obj["sha256"]),
         filename=obj["name"],
         media_type=mimetypes.guess_type(obj["name"])[0] or "application/octet-stream",
-        content_disposition_type="inline" if key == "video" else "attachment",
+        content_disposition_type="inline"
+        if key in {"video", "best_video"}
+        or (row["kind"] == "repair-loop" and key.startswith("take_"))
+        else "attachment",
     )
 
 

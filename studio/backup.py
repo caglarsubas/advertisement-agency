@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from sqlalchemy import func, insert, select
 
+from .jobs import JOB_KINDS
 from .storage import Store, projects, records, revisions, spend, store
 
 TABLES = (projects, revisions, records, spend)
@@ -19,7 +20,7 @@ TABLES = (projects, revisions, records, spend)
 def media_refs(table, row):
     if table.name in {"projects", "revisions"}:
         return {a["sha256"] for a in row["doc"]["assets"]}
-    if table.name == "records" and row["kind"] in {"render", "generation"}:
+    if table.name == "records" and row["kind"] in JOB_KINDS:
         return {out["sha256"] for out in row["data"].get("outputs", {}).values()}
     return set()
 
@@ -109,7 +110,7 @@ def restore(db: Store, source: Path):
                         row["state"] = "revoked"
                     if (
                         table.name == "records"
-                        and row["kind"] in {"render", "generation"}
+                        and row["kind"] in JOB_KINDS
                         and row["state"] == "running"
                     ):
                         row["state"] = "queued"
