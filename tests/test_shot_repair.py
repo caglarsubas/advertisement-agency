@@ -264,3 +264,76 @@ def test_rotated_phone_video_keeps_original_display_orientation(tmp_path):
     assert [
         i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a != b
     ] == [4]
+
+
+def test_interval_retake_includes_last_flagged_frame_after_a_vfr_gap(
+    tmp_path, monkeypatch
+):
+    parent = tmp_path / "parent.mp4"
+    candidate = tmp_path / "candidate.mp4"
+    _ff(
+        [
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=96x64:r=12:d=1",
+            "-vf",
+            "settb=1/48000,setpts='N*4000+if(gte(N,4),24000,0)'",
+            "-fps_mode:v",
+            "passthrough",
+            "-enc_time_base:v",
+            "1:48000",
+            "-c:v",
+            "libx264",
+            "-qp",
+            "0",
+            parent,
+        ]
+    )
+    monkeypatch.setenv("STUDIO_WAN_METAL_DIR", str(tmp_path))
+
+    def retake(kind, prompt, output, **settings):
+        create_clip(output, "color=c=green:s=96x64:r=8", 8, 1)
+        return {"model": "fixture", "revision": "1"}
+
+    monkeypatch.setattr(shot_repair, "generate_local", retake)
+    shot_repair.generate_candidate(
+        candidate,
+        prompt="Hold the same pose.",
+        aspect="16:9",
+        duration=1.5,
+        seed=1,
+        parent=parent,
+        findings=[item("motion", 2, 4)],
+    )
+
+    def samples(path):
+        data = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                path,
+                "-map",
+                "0:v:0",
+                "-vf",
+                "scale=1:1",
+                "-fps_mode:v",
+                "passthrough",
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        return [data[i : i + 3] for i in range(0, len(data), 3)]
+
+    before, after = samples(parent), samples(candidate)
+    assert len(before) == len(after) == 12
+    assert [i for i, (a, b) in enumerate(zip(before, after)) if a != b] == [2, 3, 4]
+    assert (
+        shot_repair._picture(parent)["times"]
+        == shot_repair._picture(candidate)["times"]
+    )

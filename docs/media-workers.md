@@ -30,6 +30,10 @@ Visual review uses the installed Ollama vision model named by `STUDIO_OLLAMA_VIS
 
 The job API accepts `POST /api/projects/{pid}/shots/{sid}/repair-loop` with the current project version. Poll `GET /api/projects/{pid}/jobs/{jid}` for frame evidence, uncertainty, starting and best ratios, rejected attempts, playable takes and a JSON report. Use the normal job cancel endpoint to stop further rounds. The worker checkpoints generated takes before review and counts interrupted generations against the cap. A malformed response for part of a shot marks those frames unassessed. If a review fails, **Retry review of saved take** reuses the saved video and its original repair budget.
 
+### Café qualification
+
+On the 85-frame wide handoff, a controlled test inserted a single full-frame flash at frame 32. One repair reduced the affected count from 1 to 0. Decoded frame hashes matched at every other position, and the original AAC payload was identical. A separate visual trial reproduced the harder failure mode. The reviewer missed the editor's reported contact defect at frames 21–23, and a retake received fewer findings. The loop retained the baseline. The regression suite also covers an actual discarded retake that replaced the café with an unrelated close-up. [Café comparison fixture and reviewer tests](../tests/test_frame_review.py)
+
 ## Edit audio ingredients
 
 In Ingredients, open an audio asset’s **Audio excerpt** action to keep a spoken phrase or sound cue. Enter start and end times in seconds. The new 24-bit PCM WAV retains the source sample rate and channels, with up to 10 milliseconds of fade at each boundary. Its record includes the usable duration, source asset ID, source checksum and sample-accurate bounds. Review its permissions before selecting it for a master. The original recording stays available.
