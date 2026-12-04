@@ -80,6 +80,42 @@ def record_cost(pid: str, body: Cost):
     return _record(pid, "cost_entry", body)
 
 
+def _generated_retake_ids(assets):
+    """Identify standalone retakes whose worker receipt binds the output and parent videos."""
+    videos = {
+        a["id"]: a
+        for a in assets
+        if a.get("media_type", "").startswith("video/") and a.get("sha256")
+    }
+    result = []
+    for aid, asset in videos.items():
+        provenance = asset.get("provenance") or {}
+        if (
+            asset.get("source") != "local-generation"
+            or not provenance.get("shot")
+            or provenance.get("job")
+        ):
+            continue
+        generation = provenance.get("generation")
+        inputs = provenance.get("inputs")
+        if (
+            not isinstance(generation, dict)
+            or generation.get("sha256") != asset["sha256"]
+            or not isinstance(inputs, list)
+        ):
+            continue
+        parent_hash = generation.get("parent_sha256")
+        if any(
+            isinstance(source, str)
+            and source != aid
+            and source in videos
+            and videos[source]["sha256"] == parent_hash
+            for source in inputs
+        ):
+            result.append(aid)
+    return result
+
+
 @router.post("/defects", status_code=201)
 def record_defect(pid: str, body: Defect):
     def check(c, doc):
@@ -93,11 +129,16 @@ def record_defect(pid: str, body: Defect):
             )
         if target != asset_id:
             provenance = asset.get("provenance") or {}
-            if provenance.get("shot") != shot["id"] or not provenance.get("job"):
+            if provenance.get("shot") != shot["id"]:
                 raise ValueError("This candidate does not belong to the shot")
-            run = store().lookup(c, pid, provenance["job"], "repair-loop")
-            if (run["data"].get("result") or {}).get("asset_id") != target:
-                raise ValueError("This asset does not match the recorded repair output")
+            if provenance.get("job"):
+                run = store().lookup(c, pid, provenance["job"], "repair-loop")
+                if (run["data"].get("result") or {}).get("asset_id") != target:
+                    raise ValueError(
+                        "This asset does not match the recorded repair output"
+                    )
+            elif target not in _generated_retake_ids(doc["assets"]):
+                raise ValueError("This asset has no matching generated retake receipt")
         return {
             "shot_title": shot["title"],
             "asset_id": target,
@@ -198,6 +239,7 @@ def metrics(pid: str):
     minutes = doc["duration"] / 60 if current_master else 0
     return {
         "version": doc["version"],
+        "generated_retake_ids": _generated_retake_ids(doc["assets"]),
         "accepted_shots": accepted,
         "total_shots": len(doc["shots"]),
         "finished_minutes": minutes,

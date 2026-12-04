@@ -80,13 +80,20 @@ def source_feedback(c, doc, shot, source, mode, confirmed):
 def preview_iteration(result):
     """An archived score can be examined even when its candidate failed delivery."""
     index = result.get("best_iteration")
-    if not index or result.get("stop_reason") != "target_reached":
+    if not index or result.get("stop_reason") not in {
+        "target_reached",
+        "handoff_supported",
+    }:
         return 0
     entry = next((h for h in result["history"] if h["iteration"] == index), None)
     if (
         not entry
         or result.get("editorial_notes")
         or result.get("verification_gaps")
+        or (
+            entry.get("handoff_evidence") is not None
+            and entry["handoff_evidence"]["status"] != "supported"
+        )
         or entry["unassessed_frames"]
         or any(f["severity"] == "critical" for f in entry["findings"])
     ):

@@ -3,6 +3,7 @@
 import json
 
 from .domain import identifier
+from .ingredients import HANDOFF_DIRECTION
 from .jobs import mark
 from .providers.connectors import ProviderError
 from .repair_evidence import TECHNICAL, preview_iteration
@@ -44,6 +45,15 @@ def _improves(candidate, best):
     # An unreadable hand must not earn a win by removing previously visible evidence.
     if candidate["unassessed_frames"] > best["unassessed_frames"]:
         return False
+    required = best.get("handoff_evidence")
+    if required and candidate.get("handoff_evidence", {}).get("status") != "supported":
+        return False
+    if (
+        required
+        and required["status"] != "supported"
+        and candidate["affected_frames"] <= best["affected_frames"]
+    ):
+        return True
     return (
         candidate["affected_frames"],
         candidate["unassessed_frames"],
@@ -92,6 +102,14 @@ def _take_direction(params, history):
     direction = (
         params["ingredients"]["prompt"] + "\n" + params["instruction"].strip()
     ).strip()
+    if params.get("review_handoff") and HANDOFF_DIRECTION not in direction:
+        direction = HANDOFF_DIRECTION + "\n" + direction
+    if (
+        history
+        and (handoff := history[-1].get("handoff_evidence"))
+        and handoff["status"] != "supported"
+    ):
+        direction = handoff["direction"] + "\n" + direction
     if history and not history[-1]["retained"]:
         rejected = history[-1]
         # Learn from a rejected branch without misattributing its frame indices to the retained parent.
@@ -262,6 +280,7 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                 mode=params["mode"],
                 region=params.get("region"),
                 check_active=check_active,
+                review_handoff=params.get("review_handoff", False),
             )
         except ProviderError:
             if params["mode"] != "visual" or pending.get("review_retries"):
@@ -269,6 +288,8 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
             pending["review_retries"] = 1
             checkpoint()
             continue
+        if params.get("review_handoff") and not assessment.get("handoff_evidence"):
+            raise ValueError("Required handoff evidence is missing.")
         if best and any(
             assessment[k] != best[k]
             for k in (
@@ -340,14 +361,26 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                 "review_inconclusive" if uncertain else "baseline_clear"
             )
         elif (
-            reduction is not None
-            and reduction >= params["target_reduction"]
+            best["iteration"] > 0
+            and (
+                reduction is not None
+                and reduction >= params["target_reduction"]
+                or baseline == 0
+                and history[0].get("handoff_evidence", {}).get("status")
+                in {"contradicted", "unverified"}
+            )
+            and (
+                not params.get("review_handoff")
+                or best["handoff_evidence"]["status"] == "supported"
+            )
             and not best["unassessed_frames"]
             and not result["verification_gaps"]
             and not _severity_frames(best)
         ):
             result["stop_reason"] = (
-                "review_inconclusive" if needs_editor else "target_reached"
+                "review_inconclusive"
+                if needs_editor
+                else ("target_reached" if baseline else "handoff_supported")
             )
         elif not actionable:
             result["stop_reason"] = "review_inconclusive"

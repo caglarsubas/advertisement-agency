@@ -142,3 +142,58 @@ def test_defect_tied_to_selected_take_and_evidence(db):
     result = metrics.metrics(pid)
     assert result["selected_defects"] == result["accepted_shots"] == 0
     assert result["defects"][0]["asset_id"] == "take"
+
+
+def test_standalone_generated_retake_defects_bind_to_receipted_video(db):
+    doc = project(db)
+    parent = {"id": "parent", "media_type": "video/mp4", "sha256": "1" * 64}
+    child = {
+        "id": "child",
+        "media_type": "video/mp4",
+        "sha256": "2" * 64,
+        "source": "local-generation",
+        "provenance": {
+            "shot": "s",
+            "inputs": ["parent"],
+            "generation": {"sha256": "2" * 64, "parent_sha256": "1" * 64},
+        },
+    }
+    imported = dict(child, id="import", source="upload")
+    wrong_output = dict(child, id="wrong_output", sha256="3" * 64)
+    missing_parent = dict(
+        child, id="wrong_parent", provenance=dict(child["provenance"], inputs=["take"])
+    )
+    still = dict(child, id="still", media_type="image/png")
+    wrong_shot = dict(
+        child, id="other_shot", provenance=dict(child["provenance"], shot="elsewhere")
+    )
+    doc["assets"].extend(
+        [parent, child, imported, wrong_output, missing_parent, still, wrong_shot]
+    )
+    pid = doc["id"]
+    with db.transaction() as c:
+        doc = db.save(c, doc, "Library retakes", doc["version"])
+
+    assert "child" in metrics.metrics(pid)["generated_retake_ids"]
+    body = metrics.Defect(
+        **entry(
+            doc,
+            shot_id="s",
+            asset_id="child",
+            description="The closed fist travels alongside the cup.",
+        )
+    )
+    assert metrics.record_defect(pid, body) == metrics.record_defect(pid, body)
+    summary = metrics.metrics(pid)
+    assert summary["selected_defects"] == 0
+    assert [(d["asset_id"], d["sha256"]) for d in summary["defects"]] == [
+        ("child", "2" * 64)
+    ]
+    for asset in (imported, wrong_output, missing_parent, still, wrong_shot):
+        with pytest.raises(ValueError, match="receipt|does not belong"):
+            metrics.record_defect(
+                pid,
+                body.model_copy(
+                    update={"request_id": uuid4(), "asset_id": asset["id"]}
+                ),
+            )

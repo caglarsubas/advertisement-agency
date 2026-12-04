@@ -1,6 +1,33 @@
 """Resolve shot direction and image references from an approved production snapshot."""
 
+import re
+
 from .domain import picture_for
+
+
+HANDOFF_DIRECTION = (
+    "Show the receiver opening the hand to fit the object while the giver supports it. "
+    "Keep the contact surfaces visible as fingers wrap to oppose the thumb or palm, "
+    "or the receiver supports the base or uses the object's actual handle. "
+    "Show shared support before the giver lets go, then the receiver carrying the same object alone. "
+    "Maintain contact with its surface through the lift."
+)
+
+
+def describes_handoff(shot, instruction=""):
+    """Recognize explicit hand-to-hand action in shot direction. Editors can override the review."""
+    text = " ".join(
+        (shot.get("id", ""), shot["title"], shot["description"], instruction)
+    ).lower()
+    return bool(
+        re.search(
+            r"\b(hand[- ]?offs?|handovers?|hand(?:s|ed|ing)? over|hand[- ]to[- ]hand|"
+            r"takes? (?:its|the) weight|elden ele|elinden al[ıi]r)\b"
+            r"|\bhands? (?:the |a |an |her |him |over ).{0,36}\b(?:to|over|cup|glass|bag|box)\b"
+            r"|\bpass(?:es|ing)? (?:the |a |an ).{1,30}\bto\b",
+            text,
+        )
+    )
 
 
 def generation_inputs(
@@ -47,6 +74,8 @@ def generation_inputs(
         "Shot: " + shot["title"],
         "Action: " + (override.strip() or shot["description"]),
     ]
+    if kind == "video" and describes_handoff(shot, override):
+        lines.append(HANDOFF_DIRECTION)
     if end_reference:
         if kind != "video" or not assets.get(end_reference, {}).get(
             "media_type", ""

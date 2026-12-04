@@ -30,6 +30,19 @@ Visual review uses the installed Ollama vision model named by `STUDIO_OLLAMA_VIS
 
 The job API accepts `POST /api/projects/{pid}/shots/{sid}/repair-loop` with the current project version. Poll `GET /api/projects/{pid}/jobs/{jid}` for frame evidence, uncertainty, starting and lowest measured ratios, the output iteration, rejected attempts, playable takes and a JSON report. Use the normal job cancel endpoint to stop further rounds. The worker checkpoints generated takes before review and counts interrupted generations against the cap. A malformed response for part of a shot marks those frames unassessed. If a review fails, **Retry review of saved take** reuses the saved video and its original repair budget.
 
+### Handoff contact review
+
+In visual review, the **Handoff** action review requires evidence of the receiver's grip forming, both people supporting the object through release, and the same receiver carrying it alone. Automatic mode recognizes handoff direction in the shot. Editors can explicitly select the action for other wording or languages. Each take includes the status of all three checks, sampled frames, observations and retake direction. A blocked action can trigger another attempt even when the generic frame checks find zero defects. Its score stays separate from the percentage of defective frames.
+
+Use a genuine filmed control alongside a rejected generation to check whether the reviewer distinguishes the action. The command below runs the production decoder and reviewer with the same direction and region on both takes. Set the same region around the interaction in both videos, or omit it to use the whole picture. The report records both media hashes, the model and the observations. Exit status 1 means the reviewer failed to withhold the negative, recognize the positive, or use comparable settings. Two abstentions therefore fail qualification.
+
+```sh
+uv run --env-file .env.local python scripts/qualify_handoff.py \
+  --negative data/cup-transfer/wide/finish/qa/repair-loop/2026-12-04-continuity/free-finish-retake.mp4 \
+  --positive data/cup-transfer/wide/filmed/morning-coffee-filmed.mp4 \
+  --region .22 .30 .76 .83 --output data/handoff-qualification.json
+```
+
 ### Café handoff regression
 
 In the December 4 review, repair 7 changed seven of its parent’s 85 decoded frames. One alternate performance had supplied pixels at frames 2–3, 23, 44, 64–65 and 79. The cup briefly returned to the barista at 64–65. A stationary wall patch darkened from 197 to 151 on an 8-bit scale at frame 79 and rebounded to 185 at frame 80. The opening still read as four visible digits including the thumb. The archived 79.2% reduction in flagged frames overstated the quality of the repair.

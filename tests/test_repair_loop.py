@@ -566,3 +566,90 @@ def test_corrected_opening_requires_a_visual_source_and_project_image(project):
             client.post(url, json=dict(version=doc["version"], **params)).status_code
             == 422
         )
+
+
+@pytest.mark.parametrize(
+    "final_status,expected_iteration,reason",
+    [
+        ("unverified", 0, "iteration_limit"),
+        ("contradicted", 0, "iteration_limit"),
+        ("supported", 1, "target_reached"),
+    ],
+)
+def test_handoff_requires_positive_contact_despite_a_lower_score(
+    project, monkeypatch, final_status, expected_iteration, reason
+):
+    client, doc = project
+
+    def reports(i):
+        review = fixture_review(8 if not i else 1, i)
+        review["handoff_evidence"] = {
+            "status": final_status if i else "unverified",
+            "direction": "Show the receiver making supporting contact.",
+        }
+        return review
+
+    stub_workers(monkeypatch, reports)
+    jid, url = start(
+        project, instruction="The barista hands over the cup.", max_iterations=1
+    )
+    assert client.get(url).json()["review_handoff"] is True
+    jobs.run_one(doc["id"], jid)
+    result = client.get(url).json()["result"]
+    assert (result["output_iteration"], result["stop_reason"]) == (
+        expected_iteration,
+        reason,
+    )
+
+
+def test_handoff_action_only_target_and_explicit_review_override(project, monkeypatch):
+    client, doc = project
+
+    def reports(i):
+        review = fixture_review(0, i)
+        review["handoff_evidence"] = {
+            "status": "supported" if i else "unverified",
+            "direction": "Show how the aperture closes.",
+        }
+        review["review_hints"] = (
+            []
+            if i
+            else [
+                dict(
+                    category="action",
+                    severity="critical",
+                    start_frame=0,
+                    end_frame=9,
+                    description="Show how the aperture closes.",
+                )
+            ]
+        )
+        return review
+
+    stub_workers(monkeypatch, reports)
+    generate = repair_loop.generate_candidate
+    prompts = []
+
+    def capture(path, **kwargs):
+        prompts.append(kwargs["prompt"])
+        return generate(path, **kwargs)
+
+    monkeypatch.setattr(repair_loop, "generate_candidate", capture)
+    jid, url = start(project, action_review="handoff", max_iterations=1)
+    jobs.run_one(doc["id"], jid)
+    result = client.get(url).json()["result"]
+    assert (
+        result["output_iteration"] == 1 and result["stop_reason"] == "handoff_supported"
+    )
+    assert result["relative_reduction"] is None
+    assert "Show how the aperture closes." in prompts[1]
+    doc["version"] = client.get(f"/api/projects/{doc['id']}").json()["version"]
+    _, general_url = start(
+        project, action_review="general", instruction="A handoff", max_iterations=1
+    )
+    assert not client.get(general_url).json()["review_handoff"]
+    response = client.post(
+        f"/api/projects/{doc['id']}/shots/service/repair-loop",
+        json=dict(version=doc["version"], mode="technical", action_review="handoff"),
+    )
+    assert response.status_code == 422
