@@ -296,10 +296,14 @@ def generate_candidate(
                 anchors = [begin, end]
             else:
                 begin, end = 0, count - 1
-                can_anchor_both = metal and count > 1
-                anchors = _identity_anchors(findings, count, can_anchor_both)
-            # While repairing a real parent, anchor on that very performance. A
-            # creative board from the project can depict a different composition.
+                # Wan fixes the final latent when given an end pose. A new
+                # opening can produce a different performance, which then
+                # dissolves into the old ending under that constraint.
+                anchors = (
+                    _identity_anchors(findings, count, metal and count > 1)
+                    if corrected_opening is None
+                    else []
+                )
             reference = corrected_opening or _anchor(
                 parent, anchors[0], scratch / "opening.png"
             )
@@ -376,7 +380,6 @@ def generate_candidate(
                 details.update(
                     method="corrected_opening_retake",
                     corrected_opening_sha256=_hash(corrected_opening),
-                    source_anchor_frames=anchors[1:],
                 )
 
         # Encode the decoded parent format losslessly, then remux untouched audio.

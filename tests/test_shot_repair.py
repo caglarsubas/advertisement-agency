@@ -175,15 +175,12 @@ def test_corrected_opening_drives_one_whole_take_at_original_cadence(
     corrected = tmp_path / "corrected.png"
     create_clip(parent, "color=c=blue:s=96x64:r=32", 32, 0.5, audio=True)
     _ff(["-f", "lavfi", "-i", "color=c=yellow:s=96x64", "-frames:v", "1", corrected])
-    ending = shot_repair._anchor(
-        parent, 15, tmp_path / "original-ending.png"
-    ).read_bytes()
     monkeypatch.setenv("STUDIO_WAN_METAL_DIR", str(tmp_path))
     poses = []
 
     def retake(kind, instruction, path, **settings):
         assert settings["reference"] == corrected
-        assert settings["end_reference"].read_bytes() == ending
+        assert settings["end_reference"] is None
         assert settings["duration"] == 1
         assert "0.000–0.500 s" in instruction and "fifth digit" in instruction
         # Each of the 16 generated poses has its own luminance. The 32 fps
@@ -212,7 +209,7 @@ def test_corrected_opening_drives_one_whole_take_at_original_cadence(
         result["corrected_opening_sha256"]
         == hashlib.sha256(corrected.read_bytes()).hexdigest()
     )
-    assert result["source_anchor_frames"] == [15]
+    assert result["source_anchor_frames"] == []
     assert result["applied_frame_ranges"] == [[0, 15]]
     assert (
         shot_repair._picture(parent)["times"]

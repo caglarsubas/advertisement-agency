@@ -22,10 +22,10 @@ from ..providers import _allow, connectors
 from ..providers.assets import _decode
 from .media_io import _probe
 from .shot_repair import _picture
-from .temporal_stability import temporal_findings
+from .temporal_stability import endpoint_contrast_hint, temporal_findings
 
 
-REVIEW_REVISION = "shot-frame-review-v2"
+REVIEW_REVISION = "shot-frame-review-v3"
 MAX_FRAMES = 1200
 WINDOW = 8
 
@@ -170,12 +170,11 @@ def _technical(frames, fps, *, check_blends, region, timing):
                     "description": "The decoded luminance image repeats for at least half a second during the motion shot.",
                 }
             )
-    return (
-        findings,
-        picture_digest.hexdigest(),
-        _blend_hints(samples, fps, frame_times),
-        exact_repeats,
-    )
+    hints = _blend_hints(samples, fps, frame_times)
+    ending = endpoint_contrast_hint(thumbnails, fps, frame_times)
+    if ending:
+        hints.append(ending)
+    return findings, picture_digest.hexdigest(), hints, exact_repeats
 
 
 def _vision_model():

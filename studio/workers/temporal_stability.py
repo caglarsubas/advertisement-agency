@@ -1,7 +1,9 @@
 """Measure brief out-and-back changes in presentation order within a continuous shot."""
 
+from bisect import bisect_left
 from functools import lru_cache
-from statistics import median
+from itertools import accumulate
+from statistics import correlation, median
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -113,3 +115,55 @@ def temporal_findings(frames, fps, frame_times=None):
                 }
             )
     return sorted(findings, key=lambda f: f["start_frame"])
+
+
+def endpoint_contrast_hint(frames, fps, frame_times=None):
+    """Locate a short terminal midtone wash. Editorial intent cannot be inferred from pixels."""
+    times = frame_times or [i / fps for i in range(len(frames))]
+    if len(frames) < 5:
+        return None
+
+    @lru_cache(maxsize=None)
+    def bounds(i):
+        counts = list(accumulate(frames[i].histogram()))
+        return bisect_left(counts, counts[-1] * 0.1), bisect_left(
+            counts, counts[-1] * 0.9
+        )
+
+    last = len(frames) - 1
+    low, high = bounds(last)
+    if high - low < 40:
+        return None  # An endpoint fading to a solid color is a conventional transition.
+    for start in range(max(3, bisect_left(times, times[last] - 0.25) + 1), last):
+        prior = [bounds(i) for i in range(start - 3, start)]
+        pre_low, pre_high = prior[-1]
+        width = pre_high - pre_low
+        if any(abs(a - pre_low) > 4 or abs(b - pre_high) > 4 for a, b in prior):
+            continue  # Measure onset against a stable local range.
+        first_low, first_high = bounds(start)
+        if (
+            low - pre_low < 12
+            or pre_high - high < 12
+            or high - low > 0.7 * width
+            or width - (first_high - first_low) < 10
+            or (first_high - first_low) - (high - low) < 10
+        ):
+            continue
+        before, after = _tiles(frames[start - 1]), _tiles(frames[last])
+        if (
+            min(max(before) - min(before), max(after) - min(after)) < 16
+            or correlation(before, after) < 0.96
+        ):
+            continue  # A different composition can have a different luminance range.
+        return {
+            "category": "endpoint_contrast_drift",
+            "severity": "minor",
+            "start_frame": start,
+            "end_frame": last,
+            "description": (
+                f"The scene layout persists as the closing shadows rise from {pre_low} to {low} "
+                f"and highlights fall from {pre_high} to {high} (10th and 90th luminance percentiles). "
+                "Check whether the ending was meant to dissolve toward a midtone."
+            ),
+        }
+    return None
