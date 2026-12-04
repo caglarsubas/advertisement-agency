@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image, ImageDraw
 
-from studio.workers.temporal_stability import temporal_findings
+from studio.workers.temporal_stability import contrast_drift_events, temporal_findings
 
 
 def frame(cup_x=50, level=96):
@@ -66,10 +66,8 @@ def endpoint_sequence(target, strengths):
 
 
 def test_partial_multistep_dissolve_at_endpoint_is_queued_for_editorial_review():
-    from studio.workers.temporal_stability import endpoint_contrast_hint
-
     frames = endpoint_sequence(104, [0.19, 0.30, 0.40, 0.45])
-    hint = endpoint_contrast_hint(frames, 32)
+    [hint] = contrast_drift_events(frames, 32)
     assert (hint["category"], hint["start_frame"], hint["end_frame"]) == (
         "endpoint_contrast_drift",
         7,
@@ -89,9 +87,7 @@ def test_partial_multistep_dissolve_at_endpoint_is_queued_for_editorial_review()
     ],
 )
 def test_standard_fades_and_single_cut_are_not_endpoint_alerts(target, strengths):
-    from studio.workers.temporal_stability import endpoint_contrast_hint
-
-    assert endpoint_contrast_hint(endpoint_sequence(target, strengths), 32) is None
+    assert contrast_drift_events(endpoint_sequence(target, strengths), 32) == []
 
 
 def test_technical_review_keeps_ambiguous_endpoint_separate_from_defect_ratio(tmp_path):
@@ -128,3 +124,28 @@ def test_technical_review_keeps_ambiguous_endpoint_separate_from_defect_ratio(tm
     assert [h["category"] for h in review["review_hints"]] == [
         "endpoint_contrast_drift"
     ]
+
+
+def test_contrast_dissolve_with_hard_rebound_inside_a_shot():
+    frames = endpoint_sequence(104, [0.18, 0.28, 0.38])
+    frames += frames[:5]
+    [rebound] = contrast_drift_events(frames, 32)
+    assert (
+        rebound["category"],
+        rebound["severity"],
+        rebound["start_frame"],
+        rebound["end_frame"],
+    ) == ("contrast_rebound", "major", 7, 9)
+    assert "Frame 10 abruptly restores" in rebound["description"]
+    # A held exposure or a cut to a different layout cannot establish this kind of flash.
+    times = [i / 32 + (0.6 if i >= 10 else 0) for i in range(len(frames))]
+    assert contrast_drift_events(frames, 32, times) == []
+    frames[10:] = [frames[0].transpose(Image.Transpose.FLIP_TOP_BOTTOM)] * 5
+    assert contrast_drift_events(frames, 32) == []
+
+
+def test_gradual_exposure_recovery_is_clear():
+    frames = endpoint_sequence(
+        104, [0.18, 0.28, 0.38, 0.36, 0.32, 0.28, 0.24, 0.20, 0.16, 0.12, 0.08, 0.04, 0]
+    )
+    assert contrast_drift_events(frames, 32) == []

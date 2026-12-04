@@ -19,9 +19,10 @@ const categories = [
   "luminance_flash",
   "freeze",
   "temporal_jump",
+  "contrast_rebound",
 ];
 export const technicalCategory = (category: string) =>
-  ["luminance_flash", "freeze", "temporal_jump"].includes(category);
+  ["luminance_flash", "freeze", "temporal_jump", "contrast_rebound"].includes(category);
 export function validFinding(item: FrameFinding) {
   return (
     item.description.trim().length >= 4 &&

@@ -117,53 +117,86 @@ def temporal_findings(frames, fps, frame_times=None):
     return sorted(findings, key=lambda f: f["start_frame"])
 
 
-def endpoint_contrast_hint(frames, fps, frame_times=None):
-    """Locate a short terminal midtone wash. Editorial intent cannot be inferred from pixels."""
+def contrast_drift_events(frames, fps, frame_times=None):
+    """Find a brief contrast contraction that either persists to the end or snaps back."""
     times = frame_times or [i / fps for i in range(len(frames))]
     if len(frames) < 5:
-        return None
+        return []
 
-    @lru_cache(maxsize=None)
-    def bounds(i):
-        counts = list(accumulate(frames[i].histogram()))
-        return bisect_left(counts, counts[-1] * 0.1), bisect_left(
-            counts, counts[-1] * 0.9
+    bounds = []
+    for frame in frames:
+        counts = list(accumulate(frame.histogram()))
+        bounds.append(
+            (
+                bisect_left(counts, counts[-1] * 0.1),
+                bisect_left(counts, counts[-1] * 0.9),
+            )
         )
 
-    last = len(frames) - 1
-    low, high = bounds(last)
-    if high - low < 40:
-        return None  # An endpoint fading to a solid color is a conventional transition.
-    for start in range(max(3, bisect_left(times, times[last] - 0.25) + 1), last):
-        prior = [bounds(i) for i in range(start - 3, start)]
-        pre_low, pre_high = prior[-1]
-        width = pre_high - pre_low
-        if any(abs(a - pre_low) > 4 or abs(b - pre_high) > 4 for a, b in prior):
-            continue  # Measure onset against a stable local range.
-        first_low, first_high = bounds(start)
-        if (
-            low - pre_low < 12
-            or pre_high - high < 12
-            or high - low > 0.7 * width
-            or width - (first_high - first_low) < 10
-            or (first_high - first_low) - (high - low) < 10
-        ):
-            continue
-        before, after = _tiles(frames[start - 1]), _tiles(frames[last])
-        if (
-            min(max(before) - min(before), max(after) - min(after)) < 16
-            or correlation(before, after) < 0.96
-        ):
-            continue  # A different composition can have a different luminance range.
-        return {
-            "category": "endpoint_contrast_drift",
-            "severity": "minor",
-            "start_frame": start,
-            "end_frame": last,
-            "description": (
-                f"The scene layout persists as the closing shadows rise from {pre_low} to {low} "
-                f"and highlights fall from {pre_high} to {high} (10th and 90th luminance percentiles). "
-                "Check whether the ending was meant to dissolve toward a midtone."
-            ),
-        }
-    return None
+    def same_layout(i, j):
+        before, after = _tiles(frames[i]), _tiles(frames[j])
+        return (
+            min(max(before) - min(before), max(after) - min(after)) >= 16
+            and correlation(before, after) >= 0.96
+        )
+
+    events = []
+    for last in range(4, len(frames)):
+        low, high = bounds[last]
+        if high - low < 40:
+            continue  # A completed fade to a solid color is a conventional transition.
+        rebound = last + 1 < len(frames)
+        if rebound:
+            closing_low, closing_high = bounds[last + 1]
+            if low - closing_low < 12 or closing_high - high < 12:
+                continue  # Only inspect internal boundaries showing an abrupt recovery.
+        boundary_time = times[last + 1] if rebound else times[last]
+        earliest = max(3, bisect_left(times, boundary_time - 0.25) + 1)
+        for start in range(earliest, last):
+            prior = bounds[start - 3 : start]
+            pre_low, pre_high = prior[-1]
+            width = pre_high - pre_low
+            if any(abs(a - pre_low) > 4 or abs(b - pre_high) > 4 for a, b in prior):
+                continue  # Measure onset against a stable local range.
+            first_low, first_high = bounds[start]
+            if (
+                low - pre_low < 12
+                or pre_high - high < 12
+                or high - low > 0.7 * width
+                or width - (first_high - first_low) < 10
+                or (first_high - first_low) - (high - low) < 10
+                or not same_layout(start - 1, last)
+            ):
+                continue
+            description = (
+                f"The scene layout persists as shadows rise from {pre_low} to {low} and "
+                f"highlights fall from {pre_high} to {high} (10th and 90th luminance percentiles). "
+            )
+            if rebound:
+                if (
+                    abs(pre_low - closing_low) > max(5, (low - pre_low) / 4)
+                    or abs(pre_high - closing_high) > max(5, (pre_high - high) / 4)
+                    or not same_layout(start - 1, last + 1)
+                ):
+                    continue
+                event = {
+                    "category": "contrast_rebound",
+                    "severity": "major",
+                    "detector": "temporal_stability",
+                }
+                description += f"Frame {last + 1} abruptly restores them to {closing_low} and {closing_high}."
+            else:
+                event = {"category": "endpoint_contrast_drift", "severity": "minor"}
+                description += (
+                    "Check whether the ending was meant to dissolve toward a midtone."
+                )
+            events.append(
+                {
+                    **event,
+                    "start_frame": start,
+                    "end_frame": last,
+                    "description": description,
+                }
+            )
+            break
+    return events

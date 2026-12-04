@@ -134,6 +134,8 @@ _DIRECTION = {
     "scene_continuity": "Maintain the set, lighting and camera geometry throughout the shot.",
     "action": "Show the requested action and its consequence in the same take.",
     "luminance_flash": "Hold the established exposure through this interval.",
+    "contrast_rebound": "Match the existing shadows and highlights across both ends of the repair.",
+    "temporal_jump": "Follow the existing positions and direction of movement through both ends of the repair.",
 }
 
 

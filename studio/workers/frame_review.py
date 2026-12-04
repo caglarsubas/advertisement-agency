@@ -22,10 +22,10 @@ from ..providers import _allow, connectors
 from ..providers.assets import _decode
 from .media_io import _probe
 from .shot_repair import _picture
-from .temporal_stability import endpoint_contrast_hint, temporal_findings
+from .temporal_stability import contrast_drift_events, temporal_findings
 
 
-REVIEW_REVISION = "shot-frame-review-v3"
+REVIEW_REVISION = "shot-frame-review-v4"
 MAX_FRAMES = 1200
 WINDOW = 8
 
@@ -171,9 +171,11 @@ def _technical(frames, fps, *, check_blends, region, timing):
                 }
             )
     hints = _blend_hints(samples, fps, frame_times)
-    ending = endpoint_contrast_hint(thumbnails, fps, frame_times)
-    if ending:
-        hints.append(ending)
+    for event in contrast_drift_events(thumbnails, fps, frame_times):
+        if event["category"] == "endpoint_contrast_drift":
+            hints.append(event)
+        else:
+            findings.append(event)
     return findings, picture_digest.hexdigest(), hints, exact_repeats
 
 

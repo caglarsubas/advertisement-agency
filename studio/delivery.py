@@ -89,6 +89,7 @@ class ConfirmedFinding(Model):
         "luminance_flash",
         "freeze",
         "temporal_jump",
+        "contrast_rebound",
     ]
     start_frame: int = Field(ge=0, lt=1200)
     end_frame: int = Field(ge=0, lt=1200)
