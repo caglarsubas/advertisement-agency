@@ -31,6 +31,8 @@ The initial planning allowance is 16 weeks for the ad pilot. Weeks 1–2 secure 
 
 Run the existing local Wan motion worker and local reviewer on **24 development scenarios and 120 held-out evaluation scenarios**. Assign two development and ten evaluation scenarios to each family below. Generate one baseline take per scenario with the same worker and reviewer revisions. The scorecard is a planned deliverable. Existing café observations are development evidence.
 
+The local runner freezes the scenario list and model configuration, then saves the video and visual review at each scenario boundary. A producer can stop between scenarios and resume from the same run directory. [Run, stop or resume the baseline](local-realism-baseline.md)
+
 | Physical failure family | What a viewer should be able to check |
 |---|---|
 | Static geometry and support | A package rests flat on a shelf. Its base meets the top surface and its back stays clear of the wall. |
