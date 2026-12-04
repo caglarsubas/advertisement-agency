@@ -30,6 +30,7 @@ export type Asset = {
   kind: string;
   rights: string;
   media_type: string;
+  provenance?: { shot?: string; review_iteration?: number; [key: string]: unknown };
   url: string;
   [key: string]: unknown;
 };

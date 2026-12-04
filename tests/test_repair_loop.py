@@ -411,3 +411,158 @@ def test_resume_review_after_failure_reuses_baseline_and_budget(project, monkeyp
         and result["result"]["stop_reason"] == "baseline_clear"
     )
     assert len(parents) == 1 and result["result"]["interrupted_iterations"] == []
+
+
+def test_iteration_limit_keeps_original_when_working_candidate_has_critical_fault(
+    project, monkeypatch
+):
+    client, doc = project
+    stub_workers(
+        monkeypatch, lambda i: fixture_review(8 if not i else 2, i, critical=True)
+    )
+    jid, path = start(project, max_iterations=1)
+    jobs.run_one(doc["id"], jid)
+    job = client.get(path).json()
+    result = job["result"]
+    assert result["relative_reduction"] == 0.75
+    assert result["best_iteration"] == 1 and result["output_iteration"] == 0
+    assert client.get(job["files"]["best_video"]).content == b"42"
+    assert client.get(path + "/files/best_video").content == b"42"
+    assets = client.get(f"/api/projects/{doc['id']}").json()["assets"]
+    published = next(a for a in assets if a["id"] == result["asset_id"])
+    assert published["sha256"] == hashlib.sha256(b"42").hexdigest()
+
+
+def test_reject_exact_candidate_and_inherit_defect_on_reimport(project, monkeypatch):
+    from uuid import uuid4
+
+    client, doc = project
+    pid = doc["id"]
+    stub_workers(monkeypatch, lambda i: fixture_review(8 if i == 0 else 1, i))
+    jid, path = start(project, max_iterations=1)
+    jobs.run_one(pid, jid)
+    first = client.get(path).json()
+    assert first["result"]["output_iteration"] == 1
+    asset_id = first["result"]["asset_id"]
+    db = storage.store()
+    with db.transaction() as c:
+        current = db.project(pid, c)
+        alias = dict(current["assets"][-1], id="reupload", source="upload")
+        del alias["provenance"]
+        current["assets"].append(alias)
+        doc["version"] = db.save(c, current, "Reimport", current["version"])["version"]
+    issue = dict(
+        request_id=str(uuid4()),
+        version=doc["version"],
+        shot_id="service",
+        aspect="16:9",
+        asset_id=asset_id,
+        description="The fourth and fifth fingers merge at contact.",
+        evidence="Full-rate hand crop at contact.",
+        recorder="Editor",
+    )
+    res = client.post(f"/api/projects/{pid}/metrics/defects", json=issue)
+    assert res.status_code == 201, res.text
+    assert res.json()["sha256"] == alias["sha256"]
+    refreshed = client.get(path).json()
+    assert refreshed["result"]["output_feedback"] == [issue["description"]]
+    assert refreshed["result"]["output_iteration"] == 0
+    assert client.get(path + "/files/best_video").content == b"42"
+    jid2, path2 = start(project, source_asset_id="reupload")
+    assert jid2 != jid
+    assert client.get(path2).json()["editorial_notes"] == [issue["description"]]
+
+
+def test_intermediate_reimport_keeps_ancestor_obligation_without_transplanting_frame_numbers(
+    project, monkeypatch, tmp_path
+):
+    client, doc = project
+    pid = doc["id"]
+    db = storage.store()
+    with db.transaction() as c:
+        current = db.project(pid, c)
+        for aid, seed in (("source", 42), ("intermediate", 43), ("unrelated", 109)):
+            file = tmp_path / (aid + ".mp4")
+            file.write_text(str(seed))
+            current["assets"].append(
+                dict(
+                    id=aid,
+                    name=file.name,
+                    media_type="video/mp4",
+                    kind="video",
+                    sha256=db.blob(file),
+                )
+            )
+        doc["version"] = db.save(c, current, "Source and uploads", current["version"])[
+            "version"
+        ]
+    monkeypatch.setattr(repair_loop, "_probe", lambda _: {"format": {"duration": 1}})
+    stub_workers(
+        monkeypatch, lambda i: fixture_review(8 if not i else 0, i, critical=True)
+    )
+    report = dict(
+        category="contact",
+        start_frame=2,
+        end_frame=4,
+        severity="critical",
+        description="Fingers pass through the cup.",
+    )
+    jid, path = start(
+        project, source_asset_id="source", confirmed_findings=[report], max_iterations=1
+    )
+    jobs.run_one(pid, jid)
+    assert client.get(path).json()["result"]["output_iteration"] == 0
+    for asset, expected_notes, expected_findings in (
+        ("intermediate", [report["description"]], []),
+        ("source", [], [report]),
+        ("unrelated", [], []),
+    ):
+        _, url = start(project, source_asset_id=asset)
+        job = client.get(url).json()
+        assert job["editorial_notes"] == expected_notes
+        assert job["confirmed_findings"] == expected_findings
+
+
+def test_new_jump_cannot_move_to_other_frames_for_a_lower_score():
+    before, after = fixture_review(8, 0), fixture_review(1, 1)
+    for assessment, index in ((before, 3), (after, 7)):
+        assessment["findings"].append(
+            dict(
+                category="temporal_jump",
+                severity="major",
+                detector="temporal_stability",
+                start_frame=index,
+                end_frame=index,
+            )
+        )
+    assert not repair_loop._improves(after, before)
+
+
+def test_minor_observation_cannot_verify_editor_critical_defect():
+    review = fixture_review(4, 0)
+    known = dict(
+        category="contact",
+        severity="critical",
+        description="The cup passes through the hand.",
+        start_frame=1,
+        end_frame=2,
+    )
+    assert repair_loop._bind_confirmed_findings(review, [known]) == [known]
+
+
+def test_corrected_opening_requires_a_visual_source_and_project_image(project):
+    client, doc = project
+    url = f"/api/projects/{doc['id']}/shots/service/repair-loop"
+    for params in (
+        {"corrected_opening_id": "missing"},
+        {"source_asset_id": "video", "corrected_opening_id": "missing"},
+        {
+            "source_asset_id": "video",
+            "corrected_opening_id": "image",
+            "mode": "technical",
+        },
+    ):
+        assert (
+            client.post(url, json=dict(version=doc["version"], **params)).status_code
+            == 422
+        )

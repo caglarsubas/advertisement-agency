@@ -15,16 +15,17 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageStat
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..providers import _allow, connectors
 from ..providers.assets import _decode
 from .media_io import _probe
 from .shot_repair import _picture
+from .temporal_stability import temporal_findings
 
 
-REVIEW_REVISION = "shot-frame-review-v1"
+REVIEW_REVISION = "shot-frame-review-v2"
 MAX_FRAMES = 1200
 WINDOW = 8
 
@@ -43,6 +44,7 @@ class VisualFinding(BaseModel):
     end_frame: int
     severity: Literal["minor", "major", "critical"]
     description: str = Field(min_length=4, max_length=600)
+    transition_frames: tuple[int, int] | None = None
 
 
 class WindowReport(BaseModel):
@@ -119,15 +121,23 @@ def _blend_hints(samples, fps, frame_times=None):
 
 def _technical(frames, fps, *, check_blends, region, timing):
     picture_digest = hashlib.sha256()
-    means = []
     digests = []
     samples = []
-    for path in frames:
+    thumbnails = []
+    exact_repeats = set()
+    previous = None
+    for index, path in enumerate(frames):
         with Image.open(path) as image:
             picture_digest.update(f"{image.width}x{image.height}:".encode())
-            picture_digest.update(image.convert("RGB").tobytes())
+            rgb = image.convert("RGB").tobytes()
+            picture_digest.update(rgb)
+            if check_blends:
+                current = (image.size, hashlib.sha256(rgb).digest())
+                if current == previous:
+                    exact_repeats.add(index)
+                previous = current
             gray = image.convert("L").resize((128, 72), Image.Resampling.BOX)
-            means.append(ImageStat.Stat(gray).mean[0])
+            thumbnails.append(gray)
             if check_blends:
                 roi = (
                     _region_view(image, region)
@@ -137,24 +147,9 @@ def _technical(frames, fps, *, check_blends, region, timing):
                 samples.append(roi.tobytes())
             digests.append(hashlib.sha256(gray.tobytes()).digest())
 
-    findings = []
-    for i in range(1, len(frames) - 1):
-        before, current, after = means[i - 1 : i + 2]
-        if (
-            abs(before - after) < 12
-            and min(abs(current - before), abs(current - after)) >= 35
-        ):
-            findings.append(
-                {
-                    "category": "luminance_flash",
-                    "severity": "major",
-                    "start_frame": i,
-                    "end_frame": i,
-                    "description": f"Mean luminance changes {before:.0f} → {current:.0f} → {after:.0f} in adjacent frames.",
-                }
-            )
-    repeated = [i for i in range(1, len(frames)) if digests[i] == digests[i - 1]]
     frame_times = timing.get("frame_times")
+    findings = temporal_findings(thumbnails, fps, frame_times)
+    repeated = [i for i in range(1, len(frames)) if digests[i] == digests[i - 1]]
     for first, last in _runs(repeated):
         if frame_times:
             end = (
@@ -175,7 +170,12 @@ def _technical(frames, fps, *, check_blends, region, timing):
                     "description": "The decoded luminance image repeats for at least half a second during the motion shot.",
                 }
             )
-    return findings, picture_digest.hexdigest(), _blend_hints(samples, fps, frame_times)
+    return (
+        findings,
+        picture_digest.hexdigest(),
+        _blend_hints(samples, fps, frame_times),
+        exact_repeats,
+    )
 
 
 def _vision_model():
@@ -242,7 +242,18 @@ class InvalidWindow(ValueError):
     """The reviewer returned no usable evidence for this interval."""
 
 
-def _visual_window(frames, first, last, instruction, region, model):
+def _visual_window(frames, first, last, instruction, region, model, exact_repeats=()):
+    pairs = [
+        f"{n - 1}/{n}"
+        for n in sorted(exact_repeats)
+        if max(1, first) <= n <= min(len(frames) - 1, last + 1)
+    ]
+    repeat_note = (
+        f"Full review images match exactly for these frame pairs: {', '.join(pairs)}. "
+        "They can show a static defect but cannot show a change between the matching images. "
+        if pairs
+        else ""
+    )
     prompt = (
         f"Inspect adjacent frames {first}–{last} inclusive of a video, in reading order. The top strip shows "
         "the full scene at the beginning, middle and end of THIS window. Use the larger panels for pixel evidence. "
@@ -252,13 +263,24 @@ def _visual_window(frames, first, last, instruction, region, model):
         "Choose verdict clear if you see no specific visible error and return findings=[]. Choose uncertain when "
         "you cannot resolve the action or a suspected error, and list those frame numbers in uncertain_frames. "
         "Choose defect only if you can point to a visible error in specific frames. Identify the affected body "
-        "part or object and describe the observable change from one frame to the next in one short sentence. "
+        "part or object. For a visible change, supply transition_frames=[earlier, later] naming the exact "
+        "two panels showing it. For a defect visible within a single pose, leave transition_frames null. "
+        "When a digit change or disappearing hand is reported, identify the person, side, and wrist, then "
+        "trace the same palm, thumb and each exposed fingertip forward across adjacent frames. Compare "
+        "the cup rim and handle with the moving fingertip boundaries. Describe which contour splits, "
+        "appears, vanishes, elongates or loses its connection. Distinguish a visible change in contact "
+        "or support from two people merely touching the cup. If the cup or another finger can hide a "
+        "digit, report the visible occlusion. If the digit, wrist or weight transfer cannot be traced, "
+        "mark those frames uncertain. A static malformed hand can be a finding across identical frames. "
         "Include only demonstrably affected frames in each finding. If a movement is plausible, expected or "
         "imperceptible, do not list it. Critical means a broken main action, major disrupts continuity, "
         "minor is a visible cosmetic defect. Never count a hidden finger as missing. The shot brief below "
         "describes intentions, not observations. Do not assume that the stated action occurred.\n"
+        + repeat_note
         + instruction
     )
+    schema = WindowReport.model_json_schema()
+    schema["$defs"]["VisualFinding"]["required"].append("transition_frames")
     response = connectors._request(
         connectors.ROUTES["ollama"],
         "",
@@ -266,7 +288,7 @@ def _visual_window(frames, first, last, instruction, region, model):
         {
             "model": model,
             "stream": False,
-            "format": WindowReport.model_json_schema(),
+            "format": schema,
             "messages": [
                 {
                     "role": "user",
@@ -302,6 +324,36 @@ def _visual_window(frames, first, last, instruction, region, model):
             observation="The model's verdict and evidence disagree.",
             findings=[],
             uncertain_frames=list(range(first, last + 1)),
+        )
+    return result
+
+
+def _check_transition_evidence(result, repeated, first, last, frame_count):
+    """Check cited visual transitions against the exact RGB rasters supplied to the critic."""
+    supported = []
+    uncertain = set(result.uncertain_frames)
+    removed = False
+    for finding in result.findings:
+        pair = finding.transition_frames
+        if pair is not None:
+            left, right = pair
+            # One adjoining frame on each side is included for context on the sheet.
+            valid = (
+                max(0, first - 1) <= left < right <= min(frame_count - 1, last + 1)
+                and left <= finding.end_frame
+                and finding.start_frame <= right
+            )
+            if not valid or all(n in repeated for n in range(left + 1, right + 1)):
+                uncertain.update(range(finding.start_frame, finding.end_frame + 1))
+                removed = True
+                continue
+        supported.append(finding)
+    if removed:
+        return WindowReport(
+            verdict="defect" if supported else "uncertain",
+            observation="At least one claimed transition cited identical review images or an invalid frame pair.",
+            findings=supported,
+            uncertain_frames=sorted(uncertain),
         )
     return result
 
@@ -486,7 +538,7 @@ def review_frames(
             )
         timing = _frame_timing(path, count)
         scene_signature = _scene_signature(frames)
-        findings, picture_hash, hints = _technical(
+        findings, picture_hash, hints, exact_repeats = _technical(
             frames,
             timing["fps"],
             check_blends=mode == "visual",
@@ -503,7 +555,7 @@ def review_frames(
                 last = min(count - 1, first + WINDOW - 1)
                 try:
                     result = _visual_window(
-                        frames, first, last, instruction, region, model
+                        frames, first, last, instruction, region, model, exact_repeats
                     )
                 except InvalidWindow as exc:
                     uncertain.update(range(first, last + 1))
@@ -516,7 +568,13 @@ def review_frames(
                         )
                     )
                     continue
-                findings.extend(f.model_dump() for f in result.findings)
+                result = _check_transition_evidence(
+                    result, exact_repeats, first, last, count
+                )
+                findings.extend(
+                    f.model_dump(mode="json", exclude_none=True)
+                    for f in result.findings
+                )
                 uncertain.update(result.uncertain_frames)
                 windows.append(
                     {

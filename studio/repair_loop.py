@@ -5,6 +5,7 @@ import json
 from .domain import identifier
 from .jobs import mark
 from .providers.connectors import ProviderError
+from .repair_evidence import TECHNICAL, preview_iteration
 from .workers.frame_review import compare_scene_signatures, review_frames
 from .workers.media_io import _probe
 from .workers.shot_repair import generate_candidate
@@ -22,6 +23,18 @@ def _severity_frames(review, severity="critical"):
 
 def _improves(candidate, best):
     if candidate["picture_sha256"] == best["picture_sha256"]:
+        return False
+
+    # Count reductions elsewhere cannot compensate for a newly introduced splice.
+    def transients(review):
+        return {
+            (f["category"], i)
+            for f in review["findings"]
+            if f.get("detector") == "temporal_stability"
+            for i in range(f["start_frame"], f["end_frame"] + 1)
+        }
+
+    if transients(candidate) - transients(best):
         return False
     for severity in ("major", "critical"):
         counts = _severity_frames(candidate, severity)
@@ -45,6 +58,7 @@ def _improves(candidate, best):
 def _bind_confirmed_findings(assessment, confirmed):
     """Calibrate on the exact source before allowing a machine to score disappearance."""
     detected = assessment["findings"]
+    severity_rank = {"minor": 0, "major": 1, "critical": 2}
     confirmed_frames = set()
     gaps = []
     for report in confirmed:
@@ -57,6 +71,7 @@ def _bind_confirmed_findings(assessment, confirmed):
             i
             for finding in detected
             if finding["category"] == report["category"]
+            and severity_rank[finding["severity"]] >= severity_rank[report["severity"]]
             for i in range(finding["start_frame"], finding["end_frame"] + 1)
         }
         if not frames <= reproduced:
@@ -115,6 +130,7 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
     source = next((a for a in doc["assets"] if a["id"] == source_id), None)
     ingredients = params["ingredients"]
     refs = ingredients["references"]
+    corrected_opening = params.get("corrected_opening_id")
     instruction = "\n".join(
         filter(
             None,
@@ -122,11 +138,24 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                 shot["description"][:5000],
                 params["instruction"].strip(),
                 *(
-                    "Inspect this previously reported defect: " + note
-                    for note in params["editorial_notes"]
+                    "Check whether the visible action supports or contradicts this prior observation: "
+                    + note
+                    for note in dict.fromkeys(
+                        [
+                            *params["editorial_notes"],
+                            *(
+                                f["description"]
+                                for f in params.get("confirmed_findings", [])
+                            ),
+                        ]
+                    )
                 ),
             ],
         )
+    )
+    needs_editor = bool(params["editorial_notes"]) or any(
+        f["severity"] == "critical" and f["category"] not in TECHNICAL
+        for f in params.get("confirmed_findings", [])
     )
     state = data.get("loop", {"next_iteration": 0, "pending": None})
     result = data.get("result") or dict(
@@ -213,6 +242,9 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                     seed=pending["seed"],
                     reference=paths[refs[0]] if refs else None,
                     parent=db.resolve(best["sha256"]) if best else None,
+                    corrected_opening=paths[corrected_opening]
+                    if corrected_opening and best and best["iteration"] == 0
+                    else None,
                     findings=best["findings"] + best.get("review_hints", [])
                     if best
                     else None,
@@ -287,7 +319,7 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
         history.append(entry)
         if retain:
             best = entry
-            outputs["best_video"] = video
+            outputs.setdefault("best_video", video)
         baseline = history[0]["affected_frames"]
         reduction = (
             (baseline - best["affected_frames"]) / baseline if baseline else None
@@ -299,10 +331,11 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
             relative_reduction=reduction,
         )
         actionable = best["findings"] or best.get("review_hints")
+        if i == 0 and corrected_opening and not actionable:
+            # The editor supplied a replacement even when the critic missed the original fault.
+            actionable = True
         if i == 0 and not baseline and not actionable:
-            uncertain = best["unassessed_frames"] or (
-                params["mode"] == "visual" and params["editorial_notes"]
-            )
+            uncertain = best["unassessed_frames"] or needs_editor
             result["stop_reason"] = (
                 "review_inconclusive" if uncertain else "baseline_clear"
             )
@@ -314,20 +347,24 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
             and not _severity_frames(best)
         ):
             result["stop_reason"] = (
-                "review_inconclusive"
-                if params["mode"] == "visual" and params["editorial_notes"]
-                else "target_reached"
+                "review_inconclusive" if needs_editor else "target_reached"
             )
         elif not actionable:
             result["stop_reason"] = "review_inconclusive"
         state["pending"] = None
         checkpoint()
 
-    # The best reviewed picture becomes a library candidate. Shot selection remains an editor action.
-    best_file = outputs["best_video"]
-    existing = source_id if best["iteration"] == 0 else None
+    # Keep exploratory parents accessible by iteration. Publish a replacement only
+    # when its completed review justifies showing it in place of the starting take.
+    index = preview_iteration(result)
+    published = next(h for h in history if h["iteration"] == index)
+    best_file = outputs[f"take_{index}"]
+    outputs["best_video"] = best_file
+    existing = source_id if index == 0 else None
     aid = existing or identifier()
-    result["asset_id"] = aid
+    result.update(asset_id=aid, output_iteration=index)
+    if result["stop_reason"] in {"review_inconclusive", "iteration_limit"}:
+        result["editorial_status"] = "changes_required"
     result["mode"] = params["mode"]
     report = out / "repair-report.json"
     report.write_text(
@@ -352,7 +389,9 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
             models = [
                 h["generation"]
                 for h in history
-                if h["retained"] and h["generation"].get("uses_model", True)
+                if h["iteration"] <= index
+                and h["retained"]
+                and h["generation"].get("uses_model", True)
             ]
             current["assets"].append(
                 dict(
@@ -363,7 +402,7 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                     media_type="video/mp4",
                     rights="Unreviewed",
                     expiry=None,
-                    duration_seconds=best["duration_seconds"],
+                    duration_seconds=published["duration_seconds"],
                     url=f"/api/projects/{pid}/assets/{aid}",
                     source="local-generation" if models else "shot-repair",
                     provenance=dict(
@@ -371,11 +410,19 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                         shot=shot["id"],
                         version=doc["version"],
                         inputs=list(
-                            dict.fromkeys(([source_id] if source_id else []) + refs)
+                            dict.fromkeys(
+                                ([source_id] if source_id else [])
+                                + (
+                                    [corrected_opening]
+                                    if corrected_opening and index
+                                    else []
+                                )
+                                + refs
+                            )
                         ),
-                        generation=models[-1] if models else best["generation"],
+                        generation=models[-1] if models else published["generation"],
                         generation_chain=models,
-                        review_iteration=best["iteration"],
+                        review_iteration=index,
                         review_report_sha256=outputs["report"]["sha256"],
                     ),
                 )

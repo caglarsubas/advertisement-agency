@@ -81,6 +81,7 @@ export default function Metrics({
     [category, setCategory] = useState("editor"),
     [amount, setAmount] = useState(""),
     [hours, setHours] = useState("");
+  const [asset, setAsset] = useState("");
   const [shot, setShot] = useState(""),
     [description, setDescription] = useState("");
   const [scope, setScope] = useState("capacity"),
@@ -100,7 +101,10 @@ export default function Metrics({
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, [load, p.version, renderState]);
-  const shots = p.shots.filter((s) => pictureFor(s, aspect));
+  const candidates = p.assets.filter((a) => a.provenance?.review_iteration != null);
+  const shots = p.shots.filter((s) => pictureFor(s, aspect) || candidates.some((a) => a.provenance?.shot === s.id));
+  const selectedShot = shots.find((s) => s.id === shot);
+  const selectedPicture = selectedShot && pictureFor(selectedShot, aspect);
   const renders = jobs.filter(
     (j) => j.status === "completed" && j.files?.video,
   );
@@ -110,7 +114,7 @@ export default function Metrics({
       kind === "costs"
         ? { category, amount_usd: Number(amount), hours: Number(hours) }
         : kind === "defects"
-          ? { shot_id: shot, description, aspect }
+          ? { shot_id: shot, description, aspect, ...(asset && { asset_id: asset }) }
           : { render_id: render, scope, decision, reviewer, affiliation };
     await run(async () => {
       await api(projectPath(p, "/metrics/" + kind), "POST", {
@@ -313,9 +317,9 @@ export default function Metrics({
                 <select
                   required
                   value={shot}
-                  onChange={(e) => setShot(e.target.value)}
+                  onChange={(e) => { setShot(e.target.value); setAsset(""); }}
                 >
-                  <option value="">Select a shot and take</option>
+                  <option value="">Select a shot</option>
                   {shots.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.title} ·{" "}
@@ -327,6 +331,16 @@ export default function Metrics({
                   ))}
                 </select>
               </Field>
+              {selectedShot && (
+                <Field label="Reviewed picture">
+                  <select required={!selectedPicture} value={asset} onChange={(e) => setAsset(e.target.value)}>
+                    <option value="">{selectedPicture ? "Selected shot picture" : "Choose a repair candidate"}</option>
+                    {candidates.filter((a) => a.provenance?.shot === shot && a.id !== selectedPicture).map((a) => (
+                      <option key={a.id} value={a.id}>{a.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
               <Field label="Continuity defect">
                 <textarea
                   rows={2}
