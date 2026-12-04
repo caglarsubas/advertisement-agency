@@ -7,7 +7,7 @@ from sqlalchemy import select
 from .storage import records
 
 
-TECHNICAL = {"luminance_flash", "freeze", "temporal_jump"}
+TECHNICAL = {"luminance_flash", "freeze", "temporal_jump", "contrast_rebound"}
 
 
 def defects_for_shot(c, pid, sid=None):
