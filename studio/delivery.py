@@ -17,6 +17,7 @@ from .domain import ASPECT, LANG, Model, check_voice_consent, cleared_snapshot, 
 from .ingredients import generation_inputs
 from .jobs import JOB_KINDS, enqueue, mark, public_job
 from .registry import generation_checks
+from .repair_evidence import TECHNICAL, defects_for_shot, repair_view, source_feedback
 from .series import project_context, snapshot
 from .storage import Conflict, materialize, now, records, revisions, store
 
@@ -87,6 +88,7 @@ class ConfirmedFinding(Model):
         "action",
         "luminance_flash",
         "freeze",
+        "temporal_jump",
     ]
     start_frame: int = Field(ge=0, lt=1200)
     end_frame: int = Field(ge=0, lt=1200)
@@ -97,6 +99,7 @@ class ConfirmedFinding(Model):
 class RepairLoop(Model):
     version: int = Field(ge=1)
     source_asset_id: str | None = None
+    corrected_opening_id: str | None = None
     aspect: ASPECT = "16:9"
     language: LANG = "en"
     mode: Literal["visual", "technical"] = "visual"
@@ -116,10 +119,7 @@ class RepairLoop(Model):
                 raise ValueError(
                     "Bind each known defect to an existing take and an ordered frame interval."
                 )
-            if self.mode == "technical" and issue.category not in {
-                "luminance_flash",
-                "freeze",
-            }:
+            if self.mode == "technical" and issue.category not in TECHNICAL:
                 raise ValueError(
                     "Use visual review for a known performance or continuity defect."
                 )
@@ -146,7 +146,20 @@ def repair_loop(pid: str, sid: str, body: RepairLoop):
             raise KeyError("Shot not found")
         if body.language not in doc["languages"]:
             raise ValueError("Choose a project language.")
+        if body.corrected_opening_id is not None and (
+            not body.source_asset_id
+            or body.mode != "visual"
+            or not any(
+                a["id"] == body.corrected_opening_id
+                and a["media_type"].startswith("image/")
+                for a in doc["assets"]
+            )
+        ):
+            raise ValueError(
+                "A corrected opening needs an existing video, a project image and visual review."
+            )
         notes = []
+        confirmed = [issue.model_dump() for issue in body.confirmed_findings]
         if body.source_asset_id is not None:
             asset = next(
                 (a for a in doc["assets"] if a["id"] == body.source_asset_id), None
@@ -157,21 +170,7 @@ def repair_loop(pid: str, sid: str, body: RepairLoop):
                 )
             if (asset.get("duration_seconds") or 0) > 15.001:
                 raise ValueError("Choose a single take up to 15 seconds.")
-            defects = c.execute(
-                select(records.c.data)
-                .where(
-                    records.c.project_id == pid, records.c.kind == "continuity_defect"
-                )
-                .order_by(records.c.timestamp.desc())
-            ).scalars()
-            for defect in defects:
-                if (
-                    defect["context"].get("asset_id") == asset["id"]
-                    and defect["input"].get("shot_id") == sid
-                ):
-                    notes.append(defect["input"]["description"][:1000])
-                    if len(notes) == 6:
-                        break
+            notes, confirmed = source_feedback(c, doc, sid, asset, body.mode, confirmed)
         elif shot["duration"] > 15 or not all(
             s.strip() for s in (doc["brief"], doc["script"], shot["description"])
         ):
@@ -187,7 +186,8 @@ def repair_loop(pid: str, sid: str, body: RepairLoop):
             series_context=series_context,
         )
         params = dict(
-            body.model_dump(mode="json", exclude={"version"}),
+            body.model_dump(mode="json", exclude={"version", "confirmed_findings"}),
+            confirmed_findings=confirmed,
             shot_id=sid,
             ingredients=inputs,
             editorial_notes=notes,
@@ -328,7 +328,11 @@ def job_row(c, pid, jid):
 @router.get(base + "/jobs/{jid}")
 def job(pid: str, jid: str):
     with store().engine.connect() as c:
-        return public_job(job_row(c, pid, jid))
+        row = job_row(c, pid, jid)
+        view = public_job(row)
+        if row["kind"] == "repair-loop":
+            return repair_view(view, row, defects_for_shot(c, pid, view["shot_id"]))
+        return view
 
 
 @router.get(base + "/jobs")
@@ -347,8 +351,11 @@ def jobs(
             )
             .order_by(records.c.timestamp.desc())
         ).mappings()
+        defects = (
+            defects_for_shot(c, pid, shot_id) if kind in (None, "repair-loop") else []
+        )
         return [
-            public_job(r)
+            repair_view(public_job(r), r, defects)
             for r in rows
             if shot_id is None or r["data"]["params"].get("shot_id") == shot_id
         ]
@@ -405,7 +412,19 @@ def output(row, key):
 @router.get(base + "/jobs/{jid}/files/{key}")
 def download(pid: str, jid: str, key: str):
     with store().engine.connect() as c:
-        return output(job_row(c, pid, jid), key)
+        row = job_row(c, pid, jid)
+        if (
+            key == "best_video"
+            and row["kind"] == "repair-loop"
+            and row["data"].get("result")
+        ):
+            job = repair_view(
+                public_job(row),
+                row,
+                defects_for_shot(c, pid, row["data"]["params"]["shot_id"]),
+            )
+            key = f"take_{job['result']['output_iteration']}"
+        return output(row, key)
 
 
 @router.get(base + "/bundle")

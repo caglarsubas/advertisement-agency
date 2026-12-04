@@ -27,6 +27,7 @@ class Cost(Entry):
 
 
 class Defect(Entry):
+    asset_id: str | None = Field(default=None, min_length=1, max_length=160)
     aspect: ASPECT | None = None
     shot_id: str = Field(min_length=1, max_length=120)
     description: str = Field(min_length=1, max_length=4000, pattern=r"\S")
@@ -84,9 +85,24 @@ def record_defect(pid: str, body: Defect):
     def check(c, doc):
         shot = next((shot for shot in doc["shots"] if shot["id"] == body.shot_id), None)
         asset_id = picture_for(shot, body.aspect) if shot else None
-        if not asset_id:
-            raise ValueError("Choose a shot with selected media for this frame")
-        return {"shot_title": shot["title"], "asset_id": asset_id}
+        target = body.asset_id or asset_id
+        asset = next((a for a in doc["assets"] if a["id"] == target), None)
+        if not shot or not asset:
+            raise ValueError(
+                "Choose selected media or a repair candidate for this shot"
+            )
+        if target != asset_id:
+            provenance = asset.get("provenance") or {}
+            if provenance.get("shot") != shot["id"] or not provenance.get("job"):
+                raise ValueError("This candidate does not belong to the shot")
+            run = store().lookup(c, pid, provenance["job"], "repair-loop")
+            if (run["data"].get("result") or {}).get("asset_id") != target:
+                raise ValueError("This asset does not match the recorded repair output")
+        return {
+            "shot_title": shot["title"],
+            "asset_id": target,
+            **({"sha256": asset["sha256"]} if asset.get("sha256") else {}),
+        }
 
     return _record(pid, "continuity_defect", body, check)
 

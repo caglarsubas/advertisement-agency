@@ -167,6 +167,63 @@ def test_semantic_retake_receives_evidence_and_reuses_original_timing_and_sound(
     assert green == ([2, 3, 4] if partial else list(range(12)))
 
 
+def test_corrected_opening_drives_one_whole_take_at_original_cadence(
+    tmp_path, monkeypatch
+):
+    parent = tmp_path / "parent.mp4"
+    destination = tmp_path / "candidate.mp4"
+    corrected = tmp_path / "corrected.png"
+    create_clip(parent, "color=c=blue:s=96x64:r=32", 32, 0.5, audio=True)
+    _ff(["-f", "lavfi", "-i", "color=c=yellow:s=96x64", "-frames:v", "1", corrected])
+    monkeypatch.setenv("STUDIO_WAN_METAL_DIR", str(tmp_path))
+    poses = []
+
+    def retake(kind, instruction, path, **settings):
+        assert settings["reference"] == corrected
+        assert settings["end_reference"] is None
+        assert settings["duration"] == 1
+        assert "0.000–0.500 s" in instruction and "fifth digit" in instruction
+        # Each of the 16 generated poses has its own luminance. The 32 fps
+        # presentation must use each once, including the final pose.
+        create_clip(path, "nullsrc=s=96x64:r=16,geq=lum='32+8*N':cb=128:cr=128", 16, 1)
+        poses.extend(
+            row.split(b",")[-1]
+            for row in decoded_frames(path)
+            if not row.startswith(b"#")
+        )
+        return {"model": "fixture"}
+
+    monkeypatch.setattr(shot_repair, "generate_local", retake)
+    result = shot_repair.generate_candidate(
+        destination,
+        prompt="One continuous handoff.",
+        parent=parent,
+        corrected_opening=corrected,
+        findings=[item("anatomy", 0, 8, "fifth digit")],
+        aspect="16:9",
+        seed=13,
+        duration=0.5,
+    )
+    assert result["method"] == "corrected_opening_retake"
+    assert (
+        result["corrected_opening_sha256"]
+        == hashlib.sha256(corrected.read_bytes()).hexdigest()
+    )
+    assert result["source_anchor_frames"] == []
+    assert result["applied_frame_ranges"] == [[0, 15]]
+    assert (
+        shot_repair._picture(parent)["times"]
+        == shot_repair._picture(destination)["times"]
+    )
+    assert payload_hash(parent, "a") == payload_hash(destination, "a")
+    assert len(set(poses)) == 16
+    assert [
+        row.split(b",")[-1]
+        for row in decoded_frames(destination)
+        if not row.startswith(b"#")
+    ] == poses
+
+
 def test_reject_bad_finding_without_overwriting_destination(tmp_path):
     parent = tmp_path / "parent.mp4"
     destination = tmp_path / "previous.mp4"
@@ -183,6 +240,59 @@ def test_reject_bad_finding_without_overwriting_destination(tmp_path):
             findings=[item("anatomy", 3, 12)],
         )
     assert destination.read_bytes() == b"prior candidate"
+
+
+def test_sparse_findings_generate_one_locally_anchored_performance(
+    tmp_path, monkeypatch
+):
+    parent = tmp_path / "parent.mp4"
+    output = tmp_path / "repair.mp4"
+    create_clip(parent, "testsrc2=s=96x64:r=32", 32, 85 / 32, audio=True)
+    monkeypatch.setenv("STUDIO_WAN_METAL_DIR", str(tmp_path))
+    expected = [
+        shot_repair._anchor(parent, n, tmp_path / f"pose-{n}.png").read_bytes()
+        for n in (63, 66)
+    ]
+    calls = []
+
+    def retake(kind, instruction, clip, **settings):
+        calls.append(instruction)
+        assert "cup contact" in instruction and "unrelated" not in instruction
+        assert settings["reference"].read_bytes() == expected[0]
+        assert settings["end_reference"].read_bytes() == expected[1]
+        assert round(settings["duration"] * 16) == 4
+        create_clip(clip, "color=c=green:s=96x64:r=16", 16, settings["duration"])
+        return {"model": "fixture", "revision": "1"}
+
+    monkeypatch.setattr(shot_repair, "generate_local", retake)
+    findings = [
+        item("freeze", 2, 3, "unrelated A"),
+        item("motion", 23, 23, "unrelated B"),
+        item("scene_continuity", 44, 44, "unrelated C"),
+        dict(item("contact", 64, 64, "cup contact"), origin="editor"),
+        item("motion", 65, 65, "cup contact trajectory"),
+        item("motion", 79, 79, "unrelated D"),
+    ]
+    result = shot_repair.generate_candidate(
+        output,
+        parent=parent,
+        findings=findings,
+        prompt="A cafe handoff.",
+        aspect="16:9",
+        duration=85 / 32,
+        seed=123,
+    )
+    assert len(calls) == 1
+    assert result["applied_frame_ranges"] == [[64, 65]]
+    assert result["retake_interval"] == result["source_anchor_frames"] == [63, 66]
+    before = [row for row in decoded_frames(parent) if not row.startswith(b"#")]
+    after = [row for row in decoded_frames(output) if not row.startswith(b"#")]
+    assert len(before) == len(after) == 85
+    assert [n for n, (a, b) in enumerate(zip(before, after)) if a != b] == [64, 65]
+    assert (
+        shot_repair._picture(parent)["times"] == shot_repair._picture(output)["times"]
+    )
+    assert payload_hash(parent, "a") == payload_hash(output, "a")
 
 
 def test_endpoint_faults_keep_scene_identity_and_ordered_parent_anchors(

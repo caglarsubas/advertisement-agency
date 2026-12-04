@@ -138,7 +138,11 @@ _DIRECTION = {
 
 
 def _repair_prompt(
-    prompt: str, findings: list[dict], times: list[Fraction], origin: Fraction
+    prompt: str,
+    findings: list[dict],
+    times: list[Fraction],
+    origin: Fraction,
+    time_scale: float = 1,
 ) -> str:
     directions = []
     for finding in sorted(
@@ -150,7 +154,7 @@ def _repair_prompt(
         )
         description = str(finding["description"]).strip()[:500]
         directions.append(
-            f"At {float(times[start] - origin):.3f}–{float(times[end] - origin):.3f} s, "
+            f"At {float(times[start] - origin) * time_scale:.3f}–{float(times[end] - origin) * time_scale:.3f} s, "
             f"the preceding take showed: {description} {direction}"
         )
     notes = "\n".join(directions)[:8000]
@@ -177,6 +181,32 @@ def _identity_anchors(findings: list[dict], count: int, both: bool) -> list[int]
     ]
 
 
+def _repair_window(findings: list[dict]) -> tuple[int, int, list[dict]]:
+    """Choose one continuous action interval per generated patch."""
+    windows = []
+    for issue in sorted(findings, key=lambda f: f["start_frame"]):
+        first, last = issue["start_frame"], issue["end_frame"]
+        if windows and first <= windows[-1][1] + 1:
+            windows[-1][1] = max(windows[-1][1], last)
+            windows[-1][2].append(issue)
+        else:
+            windows.append([first, last, [issue]])
+
+    def priority(window):
+        first, last, issues = window
+        return (
+            any(f.get("origin") == "editor" for f in issues),
+            max(
+                {"minor": 1, "major": 2, "critical": 3}.get(f.get("severity"), 0)
+                for f in issues
+            ),
+            last - first + 1,
+        )
+
+    first, last, issues = max(windows, key=priority)
+    return first, last, issues
+
+
 def generate_candidate(
     output: Path,
     *,
@@ -186,6 +216,7 @@ def generate_candidate(
     seed: int,
     reference: Path | None = None,
     end_reference: Path | None = None,
+    corrected_opening: Path | None = None,
     parent: Path | None = None,
     findings: list[dict] | None = None,
     language: str = "en",
@@ -194,6 +225,8 @@ def generate_candidate(
     output = Path(output)
     generation = dict(language=language, aspect=aspect, duration=duration, seed=seed)
     if parent is None:
+        if corrected_opening is not None:
+            raise ValueError("A corrected opening needs a parent take.")
         return dict(
             generate_local(
                 "video",
@@ -209,8 +242,11 @@ def generate_candidate(
     parent = Path(parent).resolve(strict=True)
     if parent == output.resolve() or output.suffix.lower() != ".mp4":
         raise ValueError("A repair needs a separate MP4 destination.")
-    if not findings:
+    if not findings and corrected_opening is None:
         raise ValueError("A repair requires findings from the parent take.")
+    findings = findings or []
+    if corrected_opening is not None:
+        corrected_opening = Path(corrected_opening).resolve(strict=True)
     source = _picture(parent)
     times = source["times"]
     rotation = source["rotation"]
@@ -221,12 +257,16 @@ def generate_candidate(
             raise ValueError("A repair finding is outside the parent frame range.")
 
     flashes = sorted({f["start_frame"] for f in findings})
-    isolated_flashes = all(
-        f["category"] == "luminance_flash"
-        and f["start_frame"] == f["end_frame"]
-        and 0 < f["start_frame"] < count - 1
-        for f in findings
-    ) and all(b > a + 1 for a, b in zip(flashes, flashes[1:]))
+    isolated_flashes = (
+        corrected_opening is None
+        and all(
+            f["category"] == "luminance_flash"
+            and f["start_frame"] == f["end_frame"]
+            and 0 < f["start_frame"] < count - 1
+            for f in findings
+        )
+        and all(b > a + 1 for a, b in zip(flashes, flashes[1:]))
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as work:
         scratch = Path(work)
@@ -242,50 +282,55 @@ def generate_candidate(
                 repaired_frames=flashes,
             )
         else:
-            spans = []
-            for lo, hi in sorted((f["start_frame"], f["end_frame"]) for f in findings):
-                if spans and lo <= spans[-1][1] + 1:
-                    spans[-1][1] = max(spans[-1][1], hi)
-                else:
-                    spans.append([lo, hi])
-            first, last = spans[0][0], spans[-1][1]
-            interior = (
-                0 < first
-                and last < count - 1
-                and bool(os.getenv("STUDIO_WAN_METAL_DIR"))
-            )
+            if corrected_opening is None:
+                first, last, window_findings = _repair_window(findings)
+            else:
+                first, last, window_findings = 0, count - 1, findings
+            metal = bool(os.getenv("STUDIO_WAN_METAL_DIR"))
+            interior = 0 < first and last < count - 1 and metal
             if interior:
-                # Render between healthy neighbors and splice only flagged frames. Widen the
-                # context for very short intervals so the 16 fps worker can encode both anchors.
+                # Take poses immediately outside this window. A performance generated
+                # between distant endpoints has a different trajectory at intervening
+                # frames and cannot supply isolated islands from the parent's action.
                 begin, end = first - 1, last + 1
-                while times[end] - times[begin] < Fraction(1, 8) and (
-                    begin > 0 or end < count - 1
-                ):
-                    begin = max(0, begin - 1)
-                    end = min(count - 1, end + 1)
                 anchors = [begin, end]
             else:
                 begin, end = 0, count - 1
-                can_anchor_both = (
-                    bool(os.getenv("STUDIO_WAN_METAL_DIR"))
-                    and count > 1
-                    and round(source["duration"] * 16) >= 2
+                # Wan fixes the final latent when given an end pose. A new
+                # opening can produce a different performance, which then
+                # dissolves into the old ending under that constraint.
+                anchors = (
+                    _identity_anchors(findings, count, metal and count > 1)
+                    if corrected_opening is None
+                    else []
                 )
-                anchors = _identity_anchors(findings, count, can_anchor_both)
-            # While repairing a real parent, anchor on that very performance. A
-            # creative board from the project can depict a different composition.
-            reference = _anchor(parent, anchors[0], scratch / "opening.png")
+            reference = corrected_opening or _anchor(
+                parent, anchors[0], scratch / "opening.png"
+            )
             end_reference = (
                 _anchor(parent, anchors[1], scratch / "ending.png")
                 if len(anchors) > 1
                 else None
             )
-            instruction = _repair_prompt(prompt, findings, times, times[begin])
             replacement = scratch / "motion.mp4"
             end_time = (
                 times[end + 1] if end + 1 < count else times[0] + source["duration"]
             )
-            generation["duration"] = float(end_time - times[begin])
+            source_duration = float(end_time - times[begin])
+            generation["duration"] = source_duration
+            if metal:
+                # Request a native pose per source frame when the 16 fps worker's
+                # 15-second compute limit allows, then restore the source clock.
+                generation["duration"] = max(
+                    source_duration, min((end - begin + 1) / 16, 15)
+                )
+            instruction = _repair_prompt(
+                prompt,
+                window_findings if interior else findings,
+                times,
+                times[begin],
+                time_scale=generation["duration"] / source_duration,
+            )
             model = generate_local(
                 "video",
                 instruction,
@@ -299,7 +344,7 @@ def generate_candidate(
             # this blend, so every output frame retains its original presentation time.
             native_span = picture["times"][-1] - picture["times"][0]
             scale = (times[end] - times[begin]) / native_span if native_span else 1
-            ranges = spans if interior else [[0, count - 1]]
+            ranges = [[first, last]] if interior else [[0, count - 1]]
             # T is the primary output frame's PTS inside blend. On older FFmpeg the
             # generic enable=t can instead be evaluated at an intermediate secondary
             # event during an irregular frame interval.
@@ -331,6 +376,11 @@ def generate_candidate(
                 source_anchor_frames=anchors,
                 retake_interval=[begin, end],
             )
+            if corrected_opening is not None:
+                details.update(
+                    method="corrected_opening_retake",
+                    corrected_opening_sha256=_hash(corrected_opening),
+                )
 
         # Encode the decoded parent format losslessly, then remux untouched audio.
         # Carry audio in a separate copy pass so a video frame limit cannot truncate it.

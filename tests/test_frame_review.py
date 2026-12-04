@@ -286,3 +286,57 @@ def test_one_malformed_window_preserves_other_evidence_and_marks_only_that_windo
     assert result["unassessed_ranges"] == [[0, 7]] and result["frame_count"] == 11
     assert result["windows"][0]["verdict"] == "unassessed"
     assert result["windows"][1]["verdict"] == "clear"
+
+
+def test_identical_rasters_contradict_motion_and_preserve_static_hand_finding(
+    clip, monkeypatch
+):
+    path = clip([56, 86, 86, 76])
+    monkeypatch.setattr(frame_review, "_vision_model", lambda: ("installed", "digest"))
+
+    def request(route, key, endpoint, payload):
+        prompt = payload["messages"][0]["content"]
+        assert "trace the same palm" in prompt and "1/2" in prompt
+        return {
+            "message": {
+                "content": json.dumps(
+                    {
+                        "verdict": "defect",
+                        "observation": "The hand has several visible issues.",
+                        "findings": [
+                            {
+                                "category": "anatomy",
+                                "severity": "critical",
+                                "start_frame": 1,
+                                "end_frame": 2,
+                                "transition_frames": [1, 2],
+                                "description": "A fifth digit grows between frames 1 and 2.",
+                            },
+                            {
+                                "category": "anatomy",
+                                "severity": "major",
+                                "start_frame": 1,
+                                "end_frame": 2,
+                                "transition_frames": None,
+                                "description": "The fourth and fifth fingers appear fused in both frames.",
+                            },
+                            {
+                                "category": "motion",
+                                "severity": "major",
+                                "start_frame": 3,
+                                "end_frame": 3,
+                                "transition_frames": [2, 3],
+                                "description": "The hand moves abruptly in the third frame.",
+                            },
+                        ],
+                        "uncertain_frames": [],
+                    }
+                )
+            }
+        }
+
+    monkeypatch.setattr(frame_review.connectors, "_request", request)
+    result = frame_review.review_frames(path)
+    assert [f.get("transition_frames") for f in result["findings"]] == [None, [2, 3]]
+    assert result["unassessed_ranges"] == [[1, 2]]
+    assert result["windows"][0]["verdict"] == "defect"

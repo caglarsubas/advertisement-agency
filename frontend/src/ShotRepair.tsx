@@ -40,6 +40,8 @@ type RepairJob = {
     baseline_ratio?: number;
     best_ratio?: number;
     best_iteration?: number;
+    output_iteration?: number;
+    output_feedback?: string[];
     relative_reduction?: number;
     stop_reason?: string;
     asset_id?: string;
@@ -132,7 +134,7 @@ function RepairResults({ job }: { job: RepairJob }) {
               </dd>
             </div>
             <div>
-              <dt>Best defect ratio</dt>
+              <dt>Lowest measured defect ratio</dt>
               <dd>
                 {result.best_ratio == null
                   ? "Pending"
@@ -140,7 +142,7 @@ function RepairResults({ job }: { job: RepairJob }) {
               </dd>
             </div>
             <div>
-              <dt>Relative reduction</dt>
+              <dt>Measured reduction</dt>
               <dd>
                 {result.relative_reduction == null
                   ? "Unavailable"
@@ -154,7 +156,7 @@ function RepairResults({ job }: { job: RepairJob }) {
               <summary>
                 {takeName(item.iteration)} · {percent(item.mistake_ratio)}
                 {item.iteration === result.best_iteration &&
-                  " · Best measured take"}
+                  " · Lowest measured ratio"}
                 {!item.retained && " · Earlier take kept"}
               </summary>
               <p>
@@ -209,16 +211,25 @@ function RepairResults({ job }: { job: RepairJob }) {
           ))}
         </>
       )}
-      {job.files?.best_video && (
-        <video
-          className="repair-preview"
-          src={
-            job.files["take_" + result?.best_iteration] ?? job.files.best_video
-          }
-          controls
-          preload="metadata"
-          aria-label="Best measured take"
-        />
+      {job.files?.best_video && result?.output_iteration != null && (
+        <div>
+          <p><strong>{result.output_iteration === 0
+            ? "Starting take retained"
+            : "Repair " + result.output_iteration + " met the measured target"}</strong></p>
+          {!!result.output_feedback?.length && (
+            <div role="status">
+              <strong>Changes required on the reviewed take</strong>
+              <ul>{result.output_feedback.map((note, i) => <li key={i}>{note}</li>)}</ul>
+            </div>
+          )}
+          <video
+            className="repair-preview"
+            src={job.files.best_video}
+            controls
+            preload="metadata"
+            aria-label={result.output_iteration === 0 ? "Starting take" : "Reviewed repair"}
+          />
+        </div>
       )}
       {job.files?.report && (
         <a className="asset-link" href={job.files.report}>
@@ -261,6 +272,8 @@ export default function ShotRepair({
   const [customInstruction, setInstruction] = useState<string | null>(null);
   const instruction = customInstruction ?? shot.description.slice(0, 3000);
   const [mode, setMode] = useState<RepairJob["mode"]>("visual");
+  const [openingBySource, setOpeningBySource] = useState<Record<string, string>>({});
+  const opening = openingBySource[sourceId] ?? "";
   const [limit, setLimit] = useState("10");
   const [target, setTarget] = useState("50");
   const [useRegion, setUseRegion] = useState(false);
@@ -370,6 +383,7 @@ export default function ShotRepair({
           instruction: instruction.trim(),
           mode,
           source_asset_id: sourceId || null,
+          ...(sourceId && opening && mode === "visual" && { corrected_opening_id: opening }),
           max_iterations: Number(limit),
           target_reduction: Number(target) / 100,
           ...(focus && { region: bounds.map((v) => v / 100) }),
@@ -437,6 +451,16 @@ export default function ShotRepair({
             <option value="technical">Technical frame defects only</option>
           </select>
         </Field>
+        {sourceId && mode === "visual" && (
+          <Field label="Corrected opening frame" hint="Choose an edited project image to regenerate the entire performance from that pose.">
+            <select value={opening} onChange={(e) => setOpeningBySource({ ...openingBySource, [sourceId]: e.target.value })}>
+              <option value="">Use the starting take</option>
+              {p.assets.filter((a) => a.media_type.startsWith("image/")).map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field
           label="Action to preserve"
           hint="Describe what must stay visible and physically consistent through the shot."
