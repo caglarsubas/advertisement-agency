@@ -1,0 +1,1010 @@
+[
+  {
+    "id": "green-carton",
+    "family": "Static geometry and support",
+    "split": "development",
+    "prompt": "A shop display holds one green rectangular carton on a shallow wooden shelf. A slow sideways camera move reveals the carton base and the wall behind it.",
+    "cue": "The lower edge meets the shelf surface along its length and the carton stays clear of the wall as the view shifts."
+  },
+  {
+    "id": "striped-bottle",
+    "family": "Identity and object permanence",
+    "split": "development",
+    "prompt": "A shopper walks between the camera and a counter holding a single blue bottle with a white diagonal stripe and a black cap. The shopper clears the view.",
+    "cue": "One bottle reappears in its original spot with the stripe, body and cap intact."
+  },
+  {
+    "id": "tin-turntable",
+    "family": "Rigidity and scale",
+    "split": "development",
+    "prompt": "A square tea tin rotates slowly on a turntable. The camera remains still and shows the entire tin, its lid and the turntable edge.",
+    "cue": "Straight corners remain straight and the lid stays fitted as different faces come into view."
+  },
+  {
+    "id": "rolling-case",
+    "family": "Kinematics",
+    "split": "development",
+    "prompt": "A wheeled display case moves smoothly down a gentle ramp. The camera pans with it past three fixed posts, keeping the wheels in view.",
+    "cue": "The wheels progress past the posts in order and the case follows a continuous downhill path."
+  },
+  {
+    "id": "red-cork",
+    "family": "Dynamics and stability",
+    "split": "development",
+    "prompt": "A person holds a red-painted cork above a bench, opens their fingers and lets it fall onto the bench. Use a locked side view.",
+    "cue": "The cork begins at rest, separates from the fingers, descends toward the bench and contacts the surface."
+  },
+  {
+    "id": "orange-puck",
+    "family": "Contact and collision",
+    "split": "development",
+    "prompt": "An orange sliding puck approaches a stationary wooden stop on a tabletop. Film the gap between the puck and stop from above.",
+    "cue": "The gap closes before the impact slows or reverses the puck, and it stays outside the stop."
+  },
+  {
+    "id": "cup-handoff",
+    "family": "Human articulation",
+    "split": "development",
+    "prompt": "In a wide cafe view a barista supports a handleless cup. A customer reaches with an open hand, grips it while the barista still holds it, then carries it alone. Keep both faces and working hands visible.",
+    "cue": "A visible wrap or base support forms before giver release and persists through solo carry. The moving fingers remain connected to the same hand."
+  },
+  {
+    "id": "linen-sleeve",
+    "family": "Cloth and deformation",
+    "split": "development",
+    "prompt": "A woman slowly bends then straightens an elbow covered by a loose linen sleeve. Frame the whole sleeve against a plain wall.",
+    "cue": "Folds gather inside the bend and spread as the arm straightens while the cuff follows the wrist."
+  },
+  {
+    "id": "water-glass",
+    "family": "Fluids and granular materials",
+    "split": "development",
+    "prompt": "Pour a thin stream of clear water from a small spouted pitcher into an empty flat-sided glass. Film in profile against a dark background.",
+    "cue": "The continuous stream reaches the interior and the water surface rises from the bottom while pouring continues."
+  },
+  {
+    "id": "mirror-vase",
+    "family": "Optics and lighting",
+    "split": "development",
+    "prompt": "A white vase on a moving display base glides horizontally in front of a large upright mirror. Frame the vase and its mirror image together.",
+    "cue": "The reflected vase follows the same smooth move behind the mirror plane while both versions keep the same silhouette features."
+  },
+  {
+    "id": "latched-box",
+    "family": "Causality and state transitions",
+    "split": "development",
+    "prompt": "A person flips the clasp on a closed wooden box, swings the lid up and removes a blue marble from inside. Keep all events visible.",
+    "cue": "The clasp is released before the lid rises and the marble passes through the opened mouth."
+  },
+  {
+    "id": "half-glass-cut",
+    "family": "Time and cross-shot continuity",
+    "split": "development",
+    "prompt": "A half-full clear tumbler sits beside a lemon wedge. Make one straight cut from a wide view to a closer view of the same untouched tabletop a moment later.",
+    "cue": "The cut changes framing while the liquid level and the wedge's side relative to the tumbler stay consistent."
+  },
+  {
+    "id": "bridged-board",
+    "family": "Static geometry and support",
+    "split": "development",
+    "prompt": "A carpenter's plank bridges two low sawhorses. The camera slides past at plank height, showing the supports and the open span between them.",
+    "cue": "Both ends remain seated on the same two crossbars and the middle span stays clear of the floor."
+  },
+  {
+    "id": "tram-behind-post",
+    "family": "Identity and object permanence",
+    "split": "development",
+    "prompt": "A yellow toy tram with two red windows runs left to right behind a wide upright sign and continues on the far side. Keep the view fixed.",
+    "cue": "The tram enters and exits opposite sides of the sign once, retaining the two red windows and direction of travel."
+  },
+  {
+    "id": "profile-wrench",
+    "family": "Rigidity and scale",
+    "split": "development",
+    "prompt": "A mechanic holds a large steel open-ended wrench by its middle and turns it from face-on to a profile view under a work light.",
+    "cue": "Both jaws and the handle rotate together and the jaw spacing stays consistent with the changing perspective."
+  },
+  {
+    "id": "curtain-track",
+    "family": "Kinematics",
+    "split": "development",
+    "prompt": "A small theater curtain is drawn steadily along a straight overhead rail from left to right. Show the runners under the whole rail.",
+    "cue": "Each moving runner stays on the same rail and progresses in the order visible at the start."
+  },
+  {
+    "id": "rocking-toy",
+    "family": "Dynamics and stability",
+    "split": "development",
+    "prompt": "A wooden rocking toy is nudged once on a level table and allowed to rock freely. Film its curved base in a fixed side view.",
+    "cue": "Successive swings reverse at progressively smaller angles while the base remains supported."
+  },
+  {
+    "id": "block-pair",
+    "family": "Contact and collision",
+    "split": "development",
+    "prompt": "A person slides one wooden cube across smooth glass into a second cube at rest. A side view keeps both cubes clear.",
+    "cue": "The leading face meets the stationary cube before that cube begins to move."
+  },
+  {
+    "id": "shoelace-pull",
+    "family": "Human articulation",
+    "split": "development",
+    "prompt": "A seated adult takes one loose shoelace end in each hand and pulls the crossed ends apart to tighten the shoe. Frame both hands and the upper shoe.",
+    "cue": "Each hand holds the same lace end during the outward pull and the crossing draws tight while the wrists move apart."
+  },
+  {
+    "id": "seat-cushion",
+    "family": "Cloth and deformation",
+    "split": "development",
+    "prompt": "A person sits briefly on a thick blue foam cushion and stands up. Show the front edge of the seat at knee height.",
+    "cue": "The cushion compresses under the person, then its front edge rises toward the initial height when unloaded."
+  },
+  {
+    "id": "rice-pile",
+    "family": "Fluids and granular materials",
+    "split": "development",
+    "prompt": "An open paper scoop tips dry rice onto a bare dark tabletop and then turns upright to stop. Frame the stream and its landing spot.",
+    "cue": "Grains leave the lowered lip, accumulate into a mound beneath the stream and settle after the flow stops."
+  },
+  {
+    "id": "single-lamp-shadow",
+    "family": "Optics and lighting",
+    "split": "development",
+    "prompt": "A wooden cone moves slowly across white paper under a single fixed desk lamp. Show the cone, its base and the cast shadow.",
+    "cue": "The shadow stays connected near the base and its long direction remains consistent with the fixed light."
+  },
+  {
+    "id": "tape-dispenser",
+    "family": "Causality and state transitions",
+    "split": "development",
+    "prompt": "A hand draws a strip of packing tape from a dispenser, presses it onto the serrated edge and pulls the free strip away. Use a fixed profile view.",
+    "cue": "Tape first unwinds as a continuous strip and becomes separate only where it meets the cutting edge."
+  },
+  {
+    "id": "blue-mitten",
+    "family": "Time and cross-shot continuity",
+    "split": "development",
+    "prompt": "A cyclist puts a blue mitten on the left hand. Cut once to a frontal view as both hands settle on the handlebars.",
+    "cue": "The mitten stays on the cyclist's anatomical left hand across the viewpoint change and the other hand remains bare."
+  },
+  {
+    "id": "tripod-feet",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "On a tiled floor a yellow survey tripod stands still while the camera moves around its base. All three feet stay in view.",
+    "cue": "Each foot stays planted on its own tile as the camera angle changes."
+  },
+  {
+    "id": "red-luggage",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "One red suitcase with a cream strap travels along a baggage belt, behind an opaque pillar, and into view again.",
+    "cue": "A single strapped red case emerges on the downstream side of the pillar."
+  },
+  {
+    "id": "hexagonal-tile",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A decorator rotates a rigid hexagonal floor tile flat on a worktop, keeping all six corners visible from above.",
+    "cue": "The six corners move around the same center and adjacent sides keep their lengths relative to one another."
+  },
+  {
+    "id": "carousel-horse",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A wooden carousel horse passes a line of stationary fence posts in a smooth arc. Use a fixed camera far enough back to show its pole.",
+    "cue": "The pole carries the horse along a continuous curved path past the posts."
+  },
+  {
+    "id": "rubber-bounce",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A child drops a rubber playground ball over a hard floor in a gym. Show the floor and the top of each bounce.",
+    "cue": "Each reversal from descending to rising occurs at the floor and the rebound heights decrease."
+  },
+  {
+    "id": "billiard",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A rolling white billiard ball hits a stationary yellow ball on felt. Keep the balls and space between them visible.",
+    "cue": "The yellow ball begins to move as the two surfaces meet and the balls separate after impact."
+  },
+  {
+    "id": "heel-step",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "In clear profile a dancer steps one foot onto a low platform, transfers weight and then lifts the trailing foot. Show feet, knees and hips.",
+    "cue": "The leading sole establishes contact before the rear foot lifts and the planted foot stays on the same spot."
+  },
+  {
+    "id": "rubber-band",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "Hands pull the ends of a wide rubber band apart and slowly bring them together. Film the entire loop from above.",
+    "cue": "The band lengthens and narrows as the gap increases, then the loop shortens as the hands approach."
+  },
+  {
+    "id": "colored-layers",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "Blue water is gently poured down the inside wall of a transparent measuring jug that already contains clear water. Use a fixed side view.",
+    "cue": "Blue material enters where the stream meets the liquid, spreads from that region and raises the surface level."
+  },
+  {
+    "id": "venetian-blinds",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "Sunlight casts parallel stripes from blinds onto a person's white shirt. The person steps slowly across the bright window patch.",
+    "cue": "The bright stripes cross successive parts of the shirt as the person moves through the fixed patch of light."
+  },
+  {
+    "id": "water-tap",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A person turns the lever of a closed faucet above a dry sink. Water starts flowing, then the lever is closed again. Frame the handle and outlet.",
+    "cue": "Flow starts after the opening motion and ends after the lever returns closed."
+  },
+  {
+    "id": "torn-ticket",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A conductor tears a corner from a yellow ticket. Cut to a closer view as the same ticket is laid on a dark counter.",
+    "cue": "The missing corner and the ticket's color persist across the cut."
+  },
+  {
+    "id": "lamp-bracket",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A reading lamp is fastened to the lip of a desk by a metal clamp. The camera slowly travels along the desk edge.",
+    "cue": "The clamp's pads remain seated above and below the desktop and the lamp stays anchored at the edge."
+  },
+  {
+    "id": "spotted-cat",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A black-and-white ceramic cat sits still on a booth shelf as an open umbrella crosses in front of it and clears it.",
+    "cue": "The figurine returns in the same place with the same dark ear and white chest."
+  },
+  {
+    "id": "bicycle-rim",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A bare metal bicycle wheel spins in a repair stand, filling the frame in a fixed side view.",
+    "cue": "The outer rim stays centered on the hub and retains its circular outline through the spin."
+  },
+  {
+    "id": "skater-glide",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A skater glides diagonally across a painted line on a smooth rink. Use a fixed high-angle view.",
+    "cue": "The skater approaches, straddles, then clears the line along a continuous diagonal."
+  },
+  {
+    "id": "key-pendulum",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A single heavy key hangs from a taut string. A hand releases it from one side and it swings across its resting position.",
+    "cue": "The key moves downward toward the bottom of the arc and then rises on the opposite side with the string attached."
+  },
+  {
+    "id": "door-bumper",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A wooden door swings slowly toward a black rubber stop near the floor. Use a low view along its path.",
+    "cue": "The door meets the rubber stop before it halts and the panel stays on the near side of the stop."
+  },
+  {
+    "id": "folder-grip",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "An office worker reaches into a rack, pinches the projecting spine of a thin folder and draws it out. Film both its edge and the working hand.",
+    "cue": "Fingers close around the spine before the folder moves and stay attached to the same hand as it clears the rack."
+  },
+  {
+    "id": "kitchen-towel",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A cook lifts one corner of a dishtowel from a flat counter. The remaining fabric drags behind before hanging from that corner.",
+    "cue": "Folds propagate away from the lifted corner and the free edge hangs below the supporting hand."
+  },
+  {
+    "id": "pepper-mill",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A pepper mill is twisted over a plain white plate. A close view includes its lower end and the plate underneath.",
+    "cue": "New dark specks fall from the mill and accumulate on the plate during twisting."
+  },
+  {
+    "id": "spoon-reflection",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A polished serving spoon rotates slowly next to a stationary tall white light panel in a dark room. Frame the full bowl.",
+    "cue": "The light panel's bright reflection moves across the curved bowl as it turns and stays clipped to the metal surface."
+  },
+  {
+    "id": "stapler",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A person aligns two loose sheets beneath an open desktop stapler, presses its top down and then lifts the joined sheets by one corner.",
+    "cue": "The sheets enter before the press and leave visibly joined after the stapler reopens."
+  },
+  {
+    "id": "stack-count",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A shopper removes the top apple from a stack of three on a counter. Cut to a side view of the counter immediately afterward.",
+    "cue": "Two apples remain on the counter and the removed apple is still in the shopper's hand."
+  },
+  {
+    "id": "ladle-hook",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A steel ladle hangs by the hole in its handle from an open kitchen hook. A sideward move reveals where the two parts meet.",
+    "cue": "The hook passes through the handle hole and continues to carry the ladle as the view moves."
+  },
+  {
+    "id": "blue-helmet",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A cyclist wearing a cobalt helmet and a tan backpack rides past a parked delivery van that briefly hides her.",
+    "cue": "The same helmet and backpack emerge together on the continuing rider after the van occludes her."
+  },
+  {
+    "id": "metal-frame",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A square metal picture frame with an off-center scratch tips from vertical toward the camera.",
+    "cue": "Four straight sides stay joined at the corners and the scratch stays fixed to the same side."
+  },
+  {
+    "id": "elevator-window",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A glass elevator rises slowly behind a building's evenly spaced floor bands. Film the car from across the atrium.",
+    "cue": "The same car passes the floor bands in ascending order along the shaft."
+  },
+  {
+    "id": "toppling-block",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A tall wooden block stands upright on a level tabletop. A finger tips it past balance and then pulls away.",
+    "cue": "After it tips far enough the block continues rotating toward the table and comes to rest on its side."
+  },
+  {
+    "id": "bowling-pin",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A small bowling ball rolls down a polished lane into a single upright pin. Film the pin from a slight side angle.",
+    "cue": "The pin stays upright until ball contact and then tips away from the impact."
+  },
+  {
+    "id": "screw-cap",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A cook steadies a jar with one hand and uses the other to loosen and lift a wide screw cap. Frame both wrists and the lid.",
+    "cue": "The stabilizing hand stays on the jar and the turning fingers remain on the cap through its rotation and lift."
+  },
+  {
+    "id": "sponge",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A wet rectangular sponge is pressed under a flat palm onto a counter and released. Keep its outline visible from the side.",
+    "cue": "Its thickness decreases under pressure and returns upward after the hand moves away."
+  },
+  {
+    "id": "tea-strainer",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "Tea flows through a metal strainer over a clear tumbler while wet leaves collect in the mesh. Frame the mesh above the tumbler.",
+    "cue": "Liquid emerges beneath the strainer and collects in the tumbler while the leaves remain in the mesh."
+  },
+  {
+    "id": "occluder-shadow",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A hand passes between a flashlight and a pale wall, then moves out of its beam. Frame the hand and the wall.",
+    "cue": "A hand-shaped shadow appears where the beam is blocked, shifts with the hand and clears when the hand exits."
+  },
+  {
+    "id": "fizz-tablet",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A hand drops one dry effervescent tablet into a clear glass of still water. Show the tablet above the surface, its entry and the water afterward.",
+    "cue": "Bubbles originate around the wetted tablet after it enters the water."
+  },
+  {
+    "id": "paint-stripe",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A painter lays a fresh blue diagonal stripe on a blank board. Cut to a closer angle as the brush withdraws.",
+    "cue": "The stripe is present on the same board after the cut with its endpoints and diagonal orientation preserved in board coordinates."
+  },
+  {
+    "id": "stacked-trays",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "Two stackable bakery trays rest on a counter. A low sideways camera move follows their adjoining rims.",
+    "cue": "The upper rim stays supported at the nesting ledges and both trays remain distinct along the visible edges."
+  },
+  {
+    "id": "two-counters",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A dealer slides a white card across a table over two colored counters, one red and one green, then draws it away.",
+    "cue": "The uncovered table shows the red and green counters once each in their original positions."
+  },
+  {
+    "id": "domino",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "An oversized rigid domino rotates on its long edge in a demonstrator's hands. Its painted dots face the camera at the start.",
+    "cue": "The dots stay attached to the same face and the two long edges remain straight during rotation."
+  },
+  {
+    "id": "clock-hand",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "In a fixed frontal view a clock's red second hand sweeps continuously across several marks around its dial.",
+    "cue": "Its tip traces adjacent marks in order while the opposite end stays at the pivot."
+  },
+  {
+    "id": "coin-wobble",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A large coin spun on edge on a flat tray wobbles and settles flat. A low fixed camera shows the tray.",
+    "cue": "The coin stays on the tray, its tilting outline descends and it ends resting on a face."
+  },
+  {
+    "id": "bumper-cars",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A blue toy car coasts up to a stationary yellow toy car on a straight track and nudges it forward.",
+    "cue": "The bumper gap closes before the yellow car rolls and the cars keep separate bodies."
+  },
+  {
+    "id": "clothespin",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A person pinches the handles of a spring clothespin, sets its jaws over a line and releases it. Show fingertips and jaws in profile.",
+    "cue": "The jaws open during the finger pinch, close around the line at release and the fingers withdraw attached to the hand."
+  },
+  {
+    "id": "curtain-breeze",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A loose sheer curtain takes a single gust from an open window and settles back down. Show the fastened top and free hem.",
+    "cue": "The top stays attached as the free cloth billows and the hem falls back."
+  },
+  {
+    "id": "flour-sieve",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A baker taps a flour sieve above a dark baking tray, letting a fine shower build a pale patch. Frame the mesh and tray.",
+    "cue": "Flour starts passing through the tapped mesh and the pale patch expands at its landing area."
+  },
+  {
+    "id": "prism-refraction",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "Slide a thick clear rectangular glass block across a printed black line on white paper. Look obliquely through the block at the line.",
+    "cue": "The line segment viewed through the block is displaced at its boundaries while the exposed segments remain fixed."
+  },
+  {
+    "id": "zipper-pouch",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A flat fabric pouch is fully zipped. A hand pulls the slider open, then slides a yellow coin into the opening. Film from above.",
+    "cue": "The opening lengthens behind the slider before the coin enters between the separated edges."
+  },
+  {
+    "id": "suitcase-ownership",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A traveler lifts a tan case from the floor with the right hand. Cut to a rear view as the traveler takes one step.",
+    "cue": "The case stays in the traveler's anatomical right hand and remains lifted in the second view."
+  },
+  {
+    "id": "orchard-crate",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A wooden produce crate with a raised slatted floor stands on two runners. The camera looks through the gap beneath it while moving slowly sideways.",
+    "cue": "The runners meet the pavement while daylight remains visible under the raised floor."
+  },
+  {
+    "id": "barber-mirror",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A barber throws a striped towel briefly over the back of a turquoise chair and then lifts it clear.",
+    "cue": "The chair back reappears in its original location with its turquoise upholstery and brass handle."
+  },
+  {
+    "id": "clapper-block",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A polished rectangular hardwood block slowly spins on a potter's wheel. A dark diagonal grain line crosses its widest face.",
+    "cue": "The grain line and corners move with one rigid face and the block keeps the same height relative to the wheel."
+  },
+  {
+    "id": "drawbridge",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A small model drawbridge lifts gradually from level to a steep incline. Keep the hinge and the lifted end visible in profile.",
+    "cue": "The hinge stays in place and the free end follows one continuous rising arc."
+  },
+  {
+    "id": "release-slider",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A hand holds a sled at rest on a smooth inclined plank, releases it and stays behind. Show the whole incline in profile.",
+    "cue": "The sled stays supported by the plank and picks up downhill motion only after release."
+  },
+  {
+    "id": "bell-clapper",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A brass clapper swings toward the inner edge of a large stationary bell, touches it, and swings away. The camera sees the inner edge.",
+    "cue": "The gap closes at the edge before the clapper reverses and a gap opens again."
+  },
+  {
+    "id": "umbrella-handle",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A woman reaches through a curved umbrella handle, closes her hand and lifts the umbrella vertically out of a stand. Use a clear side view.",
+    "cue": "The curved handle remains enclosed by the same hand as the arm straightens and the umbrella rises."
+  },
+  {
+    "id": "scarf-hook",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A long red scarf is draped over a wall peg with its two ends at different heights. The hand lets go.",
+    "cue": "The cloth conforms around the peg and both unsupported ends hang below it after release."
+  },
+  {
+    "id": "honey-drizzle",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A dipper lifts viscous amber honey over a white saucer and lets a thick strand pool on it. Show the gap in profile.",
+    "cue": "The strand connects dipper to saucer while flowing and the honey accumulates at the landing point."
+  },
+  {
+    "id": "two-sided-card",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A card with a glossy front and matte back is slowly turned beneath a fixed strip light. Show the whole card.",
+    "cue": "A bright narrow highlight travels across the glossy face and the matte face shows a broader, softer response."
+  },
+  {
+    "id": "switch-lamp",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "In a dim room a person presses the visible rocker switch on a reading lamp and illuminates an open book. Frame the switch, lamp and pages.",
+    "cue": "The lamp and nearby book brighten after the rocker moves and remain lit after the finger withdraws."
+  },
+  {
+    "id": "lit-candle",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A person snuffs the flame on a short candle. Cut directly to a side view of the same candle and the retreating hand.",
+    "cue": "The flame is extinguished before the cut and remains extinguished afterward."
+  },
+  {
+    "id": "bookends",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "Upright cookbooks lean against a heavy L-shaped bookend on a table. A low tracking shot shows their spines and the foot of the bookend.",
+    "cue": "The books lean into the vertical plate while their bottom edges and the foot of the bookend remain supported."
+  },
+  {
+    "id": "beaded-necklace",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A mannequin wears a necklace with a single large amber pendant. A customer's raised scarf passes in front and then leaves the frame.",
+    "cue": "The amber pendant reappears once on the same strand at the neckline."
+  },
+  {
+    "id": "saucepan",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A cook raises a copper saucepan in profile and slowly tilts its handle toward the lens.",
+    "cue": "The handle remains attached to its rivets and the body rotates with it while the round rim changes perspective."
+  },
+  {
+    "id": "cable-car",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A red cable car moves down a sloped cable in a wide mountain view. The camera gently pans as it passes a fixed support tower.",
+    "cue": "The carrier stays aligned with the sloping cable and moves continuously past the tower."
+  },
+  {
+    "id": "swinging-weight",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A small weight suspended on a coil spring is pulled down and released. Keep the upper hook and weight in frame.",
+    "cue": "The spring shortens as the weight rises, then stretches again after the weight reverses."
+  },
+  {
+    "id": "croquet",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A croquet mallet swings gently into a red ball on close-cut grass. Film the ball and mallet head in profile.",
+    "cue": "The ball remains at rest during approach and departs after the mallet face meets it."
+  },
+  {
+    "id": "ladder-rung",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A worker places a palm around one rung of a small step ladder and shifts their weight while lifting a foot to the next step. Show hands and feet.",
+    "cue": "The visible hand holds the same rung and the planted foot stays supported while the other foot moves."
+  },
+  {
+    "id": "dough-press",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A baker pushes two fingertips into soft bread dough and slowly lifts them away. Film at a shallow angle across the dough.",
+    "cue": "The surface depresses under the fingertips and the indentations stay on the same patch as they lift."
+  },
+  {
+    "id": "draining-basin",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A hand lifts a plug in a shallow transparent-sided water basin with a visible drain below. Use a low side view.",
+    "cue": "The free surface drops after the drain opens and the water exits via the opening."
+  },
+  {
+    "id": "colored-filter",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A clear red filter slides between a white spotlight and a white tabletop. Show the edge of the filter crossing the beam.",
+    "cue": "The illuminated patch changes color where the filter covers the beam and returns to white as it clears."
+  },
+  {
+    "id": "stamp-pad",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A clerk presses a clean rubber stamp into a red ink pad and then onto a blank sheet. Frame both surfaces in one view.",
+    "cue": "The stamp contacts ink first and leaves one red impression on the paper at the subsequent contact point."
+  },
+  {
+    "id": "folded-map",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A hiker folds a yellow map once along the middle. Cut to an overhead view as they set it down beside a compass.",
+    "cue": "The map retains its single fold and half-size outline through the change of viewpoint."
+  },
+  {
+    "id": "display-cradle",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A large smooth stone rests in a brass display cradle on a museum plinth. The camera arcs slightly around the cradle.",
+    "cue": "The stone remains seated between the prongs and the base stays in contact with the plinth."
+  },
+  {
+    "id": "dog-corner",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A small brown dog wearing a yellow harness runs behind a park bench planter and out the other side. Use a fixed broadside view.",
+    "cue": "A single brown dog in the same yellow harness emerges along the continuing path."
+  },
+  {
+    "id": "ruler",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A drafting ruler with three conspicuous black bands swings flat around one end on a gridded drawing board.",
+    "cue": "The distances between the bands remain fixed relative to the grid through the swing."
+  },
+  {
+    "id": "drawer-track",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A shallow cabinet drawer slides toward the camera while the cabinet and floor remain still. Film from a slight side angle.",
+    "cue": "The front and side panels advance together on the drawer's straight path."
+  },
+  {
+    "id": "skateboard-tap",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A person gives an unoccupied skateboard one short forward push on a rough playground surface, then steps back.",
+    "cue": "The board rolls on after contact ends, slows on the surface and stays on its wheels."
+  },
+  {
+    "id": "riveted-lever",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A pivoting steel lever slowly bears on a small white lever pad, deflecting the pad's spring. Use a fixed close side view.",
+    "cue": "The pad begins to descend after the lever tip touches it and follows the tip while pressed."
+  },
+  {
+    "id": "coat-button",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A person pushes one large round button through the slit in a thick coat using both hands. Keep the button and fingertips readable.",
+    "cue": "One hand spreads the opening while the other guides the same button through; the fingertips move continuously away."
+  },
+  {
+    "id": "foam-mat",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A gymnast rolls a flexible exercise mat from one short edge along a flat floor. Frame the rolled and unrolled portions together.",
+    "cue": "The curled edge grows in diameter as the length of flat material ahead of it decreases."
+  },
+  {
+    "id": "sand-hourglass",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "Turn an hourglass over and hold it still over a dark mat. The camera sees both transparent chambers and the neck.",
+    "cue": "Sand moves through the neck into a growing pile in the lower chamber as the upper pile shrinks."
+  },
+  {
+    "id": "box-shadow",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A block is lifted vertically above a matte surface under a large fixed overhead lamp. Keep a low angle on the gap.",
+    "cue": "Contact shadow sits tightly against the resting block and separates or softens as the gap increases."
+  },
+  {
+    "id": "peel-label",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A worker lifts the corner of a foil seal on a small pot and peels it back to reveal the opening. Use a clear top-oblique view.",
+    "cue": "The opening expands directly behind the moving peel front and the still-attached portion continues covering the pot."
+  },
+  {
+    "id": "wet-footprint",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A wet boot leaves one dark footprint on a pale tile, then steps away. Cut to a closer angle on the same tile.",
+    "cue": "The footprint remains at the same grout intersection in the second shot and the boot has cleared it."
+  },
+  {
+    "id": "hammock",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "An empty canvas hammock hangs between two timber posts in a windless courtyard. A slow pan follows its sag from one attachment to the other.",
+    "cue": "Each end leads continuously into its own post attachment while the middle hangs clear of the ground."
+  },
+  {
+    "id": "lunchbox",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A green metal lunchbox with a silver latch sits on a workbench. An apron-clad worker crosses the view and reveals it again.",
+    "cue": "The latch faces the same way on the same green box after the worker passes."
+  },
+  {
+    "id": "chess-rook",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "An oversized carved wooden rook turns slowly against a stationary checkerboard backdrop. Frame the entire piece.",
+    "cue": "Its notches retain their spacing and rotate with the base while the rook's height stays constant against the backdrop."
+  },
+  {
+    "id": "record-arm",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A person swings a raised record-player tonearm from its rest over the edge of a stationary record. Film from above.",
+    "cue": "The arm tip follows an arc around the visible pivot from the rest toward the record."
+  },
+  {
+    "id": "tumbling-bag",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A soft brown beanbag is released above a chair seat. Show it descend and settle on the seat in profile.",
+    "cue": "The bag starts falling after release, compresses against the seat and remains supported when motion ends."
+  },
+  {
+    "id": "shopping-cart",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "An empty shopping cart coasts into a padded barrier. A side view shows the front of the cart, the barrier and the front wheels.",
+    "cue": "The cart reaches the pad before stopping and its frame does not continue through the barrier."
+  },
+  {
+    "id": "stirring-spoon",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A baker holds a long spoon and makes one complete stirring circle in a mixing bowl. Look across the bowl rim toward the wrist and fingers.",
+    "cue": "The wrist turns through the circle while the handle stays inside the same grasp and the fingers remain attached."
+  },
+  {
+    "id": "plastic-bag",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A shop assistant pulls apart the two top edges of an empty lightweight shopping bag, opening its folded sides.",
+    "cue": "Side gussets unfold as the mouth widens while the bottom seam stays joined."
+  },
+  {
+    "id": "milk-tilt",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A partly filled transparent bottle of milk is slowly tilted sideways and held there. The camera stays level.",
+    "cue": "The milk redistributes to the lower side and its free surface settles close to level while the bottle stays tilted."
+  },
+  {
+    "id": "shop-window",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A passerby walks by a broad dark shop window. Frame the person and their moving reflection from an oblique sidewalk view.",
+    "cue": "One corresponding reflected figure keeps pace across the glass and its motion is bounded by the window frame."
+  },
+  {
+    "id": "spring-clasp",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A traveler squeezes a spring carabiner gate, passes a fabric loop through the opening and releases the gate. Keep the action in profile.",
+    "cue": "The gate opens before the loop crosses it and closes with the loop inside."
+  },
+  {
+    "id": "chess-move",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A player moves one white knight from a dark square to a light square. Cut once to a low side view of the board after the move.",
+    "cue": "The knight remains on the destination square through the cut and its vacated square stays empty."
+  },
+  {
+    "id": "dish-rack",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A white dinner plate sits upright between two wire dividers in a dish rack. A low oblique view slowly tracks along the rack.",
+    "cue": "The bottom edge rests on the rack and the dividers flank the plate without passing through its center."
+  },
+  {
+    "id": "paper-boat",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A folded orange paper boat drifts through a short arched garden bridge and reappears in an open stretch of water. Film from the bank.",
+    "cue": "One orange folded boat exits downstream with its raised pointed ends still identifiable."
+  },
+  {
+    "id": "hockey-puck",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A hard black hockey puck slides flat across a bright rink marking in a locked overhead view.",
+    "cue": "Its round silhouette holds its diameter relative to the marking while it traverses the line."
+  },
+  {
+    "id": "printer-carriage",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "An exposed pen plotter glides its pen carriage horizontally across a sheet past vertical guide marks. Show the full rail.",
+    "cue": "The carriage stays on the rail and crosses adjacent guide marks without skipping position."
+  },
+  {
+    "id": "counterweight",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "Two unequal cloth weights hang from opposite ends of a cord over one fixed pulley. A person releases the larger weight.",
+    "cue": "The heavier side goes down and the lighter side rises while the cord stays engaged with the pulley."
+  },
+  {
+    "id": "domino-pair",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "Two upright dominoes face each other at close range. A fingertip topples the first toward the second.",
+    "cue": "The second domino starts tipping only after the first has crossed the gap and touched it."
+  },
+  {
+    "id": "book-cradle",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A librarian slides an open palm beneath a large closed book and uses the other hand to steady the top while lifting it from a stack.",
+    "cue": "The supporting palm moves beneath the book before it rises and the same wrist and book remain coupled during lift."
+  },
+  {
+    "id": "knitted-cap",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "Two hands stretch open the ribbed rim of a knitted cap, hold it briefly and relax. The complete rim stays visible.",
+    "cue": "The rib spacing grows at the stretched rim and narrows again while the knit remains continuous."
+  },
+  {
+    "id": "lentils-funnel",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A handful of dry lentils pours through a broad funnel into a transparent upright jar. Both the outlet and growing bed are visible.",
+    "cue": "Grains feed through the outlet and collect below it until the stream ends."
+  },
+  {
+    "id": "foil-crinkle",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A sheet of shiny foil is tilted slowly before a stationary rectangular softbox. Keep the wrinkles and whole front face visible.",
+    "cue": "Bright patches migrate over differently angled facets as the foil tilts while its outline stays intact."
+  },
+  {
+    "id": "string-pull",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "Bright bunting is folded on a table with a cord tied to one end. A hand pulls the cord taut, drawing the bunting open.",
+    "cue": "Slack disappears first, then the tied corner moves and the folds open in sequence."
+  },
+  {
+    "id": "latched-case",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A photographer snaps both brass latches shut on a small camera case. Cut to a tighter view as the handle is lifted.",
+    "cue": "Both latches stay closed and the lid remains flush through the viewpoint change and lift."
+  },
+  {
+    "id": "pegboard-spool",
+    "family": "Static geometry and support",
+    "split": "holdout",
+    "prompt": "A spool of orange thread rests on a horizontal peg protruding from a wall. The camera glides from its side toward its exposed end.",
+    "cue": "The peg continues through the spool's central bore and the thread remains wound outside that bore."
+  },
+  {
+    "id": "striped-balloon",
+    "family": "Identity and object permanence",
+    "split": "holdout",
+    "prompt": "A vendor walks behind a kiosk holding one low blue balloon with a white band. The vendor and balloon disappear fully, then emerge.",
+    "cue": "The same single banded balloon remains attached to the vendor after the occlusion."
+  },
+  {
+    "id": "round-tray",
+    "family": "Rigidity and scale",
+    "split": "holdout",
+    "prompt": "A server turns a round silver serving tray from facing the camera to a tilted oval profile and back. Keep the raised rim visible.",
+    "cue": "The rim stays continuous and returns to its original circular outline when the tray faces the camera again."
+  },
+  {
+    "id": "boat-buoys",
+    "family": "Kinematics",
+    "split": "holdout",
+    "prompt": "A small rowboat coasts in a straight line past two stationary mooring buoys. Use a smoothly panning shore camera.",
+    "cue": "The hull passes the two buoys in order and shows continuous movement relative to the bank."
+  },
+  {
+    "id": "marble-bowl",
+    "family": "Dynamics and stability",
+    "split": "holdout",
+    "prompt": "A marble is released partway up the inside wall of a wide shallow bowl. Film a low view into the bowl.",
+    "cue": "The marble rolls down, crosses the low part and climbs the opposite side before reversing."
+  },
+  {
+    "id": "potter-wheel",
+    "family": "Contact and collision",
+    "split": "holdout",
+    "prompt": "A potter gently pushes a flat scraper into the side of a spinning cylinder of clay on a wheel. Show the approach in profile.",
+    "cue": "The clay surface starts flattening at the scraper edge when contact occurs."
+  },
+  {
+    "id": "hooked-handle",
+    "family": "Human articulation",
+    "split": "holdout",
+    "prompt": "A passenger reaches up to a hanging transit strap and holds it while shifting one step sideways. The camera includes the strap, arm and feet.",
+    "cue": "The fingers curve around the strap before weight shifts; the forearm stays joined to that hand as the strap tilts."
+  },
+  {
+    "id": "soft-clay",
+    "family": "Cloth and deformation",
+    "split": "holdout",
+    "prompt": "A sculptor bends a soft clay coil into a U on a worktable. Use an overhead view with both ends visible.",
+    "cue": "The middle develops a continuous bend while the two ends approach and the coil retains a joined body."
+  },
+  {
+    "id": "syrup-spread",
+    "family": "Fluids and granular materials",
+    "split": "holdout",
+    "prompt": "A spoon lays a short ribbon of thick chocolate syrup on a plain plate, then lifts away. Keep the tip and deposited syrup visible.",
+    "cue": "The ribbon begins where the stream lands, thickens as syrup arrives and remains on the plate after separation."
+  },
+  {
+    "id": "spinning-disc",
+    "family": "Optics and lighting",
+    "split": "holdout",
+    "prompt": "A flat mirrored ornament turns on a stand opposite a fixed vertical light. Film the stand against a dark wall.",
+    "cue": "The bright reflection sweeps across the rotating face and disappears at its edge while the lamp stays fixed."
+  },
+  {
+    "id": "envelope",
+    "family": "Causality and state transitions",
+    "split": "holdout",
+    "prompt": "A letter opener slides under a sealed envelope flap, opens it, then a hand draws out a red card. Film the slit and card edge.",
+    "cue": "The flap opens sufficiently before the card begins to emerge and the card exits through that opening."
+  },
+  {
+    "id": "length-of-rope",
+    "family": "Time and cross-shot continuity",
+    "split": "holdout",
+    "prompt": "A sailor draws a marked length of yellow rope past a cleat until its blue band reaches the cleat. Cut to a close-up at that instant.",
+    "cue": "The blue band remains adjacent to the same cleat across the cut with the rope running in the same direction."
+  }
+]
