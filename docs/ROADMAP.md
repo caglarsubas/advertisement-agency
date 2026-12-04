@@ -31,7 +31,7 @@ For a live-action brief, storyboard what a person physically does, the object th
 
 Select **Require a full-length video take for every shot** when rendering the proof. Watch the complete cut at normal speed and inspect facial, hand and prop continuity across contact and release. A moving camera or a difference between successive frames cannot establish that an actor performed the action. Compare generated performances with a separately identified filmed reference when judging realism.
 
-The ad pilot now includes an iterative shot-repair worker. Generate a baseline, inspect the delivered frames, and test revised takes against the same reviewer and original timing. The studio keeps the best measured take and a history of rejected attempts. Use the café handoff to qualify the system against both known hand defects and genuine filmed motion. An improvement in the automated ratio still requires an editor to verify the decisive action. [Shot repair workflow](media-workers.md#review-and-repair-a-video-take)
+The ad pilot now includes an iterative shot-repair worker. Generate a baseline, inspect the delivered frames, and test revised takes against the same reviewer and original timing. The studio retains the starting take when an attempted repair misses its target, introduces a short-lived visual jump or leaves critical editorial feedback unresolved. Editors can supply a corrected opening pose and inspect every attempt. The café handoff remains open until a continuous generated take shows a traceable grip, a sustained change of support and a natural release. The original wide shot and a filmed control supply the comparison. [Shot repair workflow](media-workers.md#review-and-repair-a-video-take)
 
 ## Architecture and sourcing decisions
 
