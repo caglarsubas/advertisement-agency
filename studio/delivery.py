@@ -14,7 +14,7 @@ from sqlalchemy import select
 from starlette.background import BackgroundTask
 
 from .domain import ASPECT, LANG, Model, check_voice_consent, cleared_snapshot, quality
-from .ingredients import generation_inputs
+from .ingredients import describes_handoff, generation_inputs
 from .jobs import JOB_KINDS, enqueue, mark, public_job
 from .registry import generation_checks
 from .repair_evidence import TECHNICAL, defects_for_shot, repair_view, source_feedback
@@ -101,6 +101,7 @@ class RepairLoop(Model):
     version: int = Field(ge=1)
     source_asset_id: str | None = None
     corrected_opening_id: str | None = None
+    action_review: Literal["auto", "handoff", "general"] = "auto"
     aspect: ASPECT = "16:9"
     language: LANG = "en"
     mode: Literal["visual", "technical"] = "visual"
@@ -115,6 +116,8 @@ class RepairLoop(Model):
 
     @model_validator(mode="after")
     def ordered_region(self):
+        if self.mode == "technical" and self.action_review == "handoff":
+            raise ValueError("A handoff needs visual review.")
         for issue in self.confirmed_findings:
             if not self.source_asset_id or issue.start_frame > issue.end_frame:
                 raise ValueError(
@@ -189,6 +192,14 @@ def repair_loop(pid: str, sid: str, body: RepairLoop):
         params = dict(
             body.model_dump(mode="json", exclude={"version", "confirmed_findings"}),
             confirmed_findings=confirmed,
+            review_handoff=body.mode == "visual"
+            and (
+                body.action_review == "handoff"
+                or (
+                    body.action_review == "auto"
+                    and describes_handoff(shot, body.instruction)
+                )
+            ),
             shot_id=sid,
             ingredients=inputs,
             editorial_notes=notes,

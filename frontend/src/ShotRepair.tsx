@@ -5,6 +5,14 @@ import { Field } from "./ui";
 import FrameRegion, { validRegion } from "./FrameRegion";
 import KnownDefects, { technicalCategory, validFinding } from "./KnownDefects";
 import type { FrameFinding } from "./KnownDefects";
+type ActionReview = "auto" | "handoff" | "general";
+type EvidenceStatus = "supported" | "unverified" | "contradicted";
+type HandoffEvidence = {
+  status: EvidenceStatus;
+  details?: string;
+  checks: Record<string, { status: EvidenceStatus; description: string; frames: number[] }>;
+  observations: { frame: number; observation: string }[];
+};
 type Iteration = {
   iteration: number;
   mistake_ratio: number;
@@ -18,6 +26,7 @@ type Iteration = {
   findings: (FrameFinding & { origin?: string })[];
   unassessed_ranges?: [number, number][];
   scene_comparison?: { requires_review: boolean; reason: string };
+  handoff_evidence?: HandoffEvidence;
 };
 type RepairJob = {
   id: string;
@@ -60,9 +69,10 @@ const stopLabels: Record<string, string> = {
   target_reached: "Reduction target reached",
   iteration_limit: "Repair limit reached",
   review_inconclusive: "Review inconclusive",
+  handoff_supported: "Handoff supported by frame evidence",
 };
 
-function evidenceUrl(file: string, item: Iteration, finding: FrameFinding) {
+function evidenceUrl(file: string, item: Iteration, finding: Pick<FrameFinding, "start_frame" | "end_frame">) {
   const start =
     item.frame_times?.[finding.start_frame] ?? finding.start_frame / item.fps;
   const next = finding.end_frame + 1;
@@ -71,6 +81,51 @@ function evidenceUrl(file: string, item: Iteration, finding: FrameFinding) {
       ? item.duration_seconds
       : item.frame_times?.[next]) ?? next / item.fps;
   return file + "#t=" + start.toFixed(6) + "," + end.toFixed(6);
+}
+
+const handoffChecks: Record<string, string> = {
+  grip_topology: "Grip formation",
+  shared_support: "Support during release",
+  solo_carry: "Carry after release",
+};
+
+function HandoffResults({ item, file }: { item: Iteration; file?: string }) {
+  const evidence = item.handoff_evidence;
+  if (!evidence) return null;
+  function frameCitation(frame: number) {
+    const label = "Frame " + frame;
+    return file && item.fps > 0 ? (
+      <a href={evidenceUrl(file, item, { start_frame: frame, end_frame: frame })}
+        target="_blank" rel="noreferrer">{label}</a>
+    ) : label;
+  }
+  return (
+    <div>
+      <p><strong>Handoff · {titleOf(evidence.status)}</strong></p>
+      {evidence.details && <p>{evidence.details}</p>}
+      <ul>
+        {Object.entries(evidence.checks).map(([key, check]) => (
+          <li key={key}>
+            <strong>{handoffChecks[key] ?? titleOf(key)}</strong> · {titleOf(check.status)}
+            <p>{check.description}</p>
+            {check.frames.map((frame, i) => (
+              <span key={frame}>{i > 0 && " · "}{frameCitation(frame)}</span>
+            ))}
+          </li>
+        ))}
+      </ul>
+      {evidence.observations.length > 0 && (
+        <details>
+          <summary>Frame observations ({evidence.observations.length})</summary>
+          <ul>
+            {evidence.observations.map((pose) => (
+              <li key={pose.frame}>{frameCitation(pose.frame)} · {pose.observation}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
 }
 
 function RepairResults({ job }: { job: RepairJob }) {
@@ -155,6 +210,7 @@ function RepairResults({ job }: { job: RepairJob }) {
             <details className="evidence-row" key={item.iteration}>
               <summary>
                 {takeName(item.iteration)} · {percent(item.mistake_ratio)}
+                {item.handoff_evidence && " · Handoff " + item.handoff_evidence.status}
                 {item.iteration === result.best_iteration &&
                   " · Lowest measured ratio"}
                 {!item.retained && " · Earlier take kept"}
@@ -164,6 +220,7 @@ function RepairResults({ job }: { job: RepairJob }) {
                 {item.unassessed_frames} unassessed
               </p>
               {item.scene_comparison?.requires_review && <p>{item.scene_comparison.reason}</p>}
+              <HandoffResults item={item} file={job.files?.["take_" + item.iteration]} />
               {job.files?.["take_" + item.iteration] && (
                 <a href={job.files["take_" + item.iteration]} target="_blank" rel="noreferrer">Watch this take</a>
               )}
@@ -215,7 +272,9 @@ function RepairResults({ job }: { job: RepairJob }) {
         <div>
           <p><strong>{result.output_iteration === 0
             ? "Starting take retained"
-            : "Repair " + result.output_iteration + " met the measured target"}</strong></p>
+            : "Repair " + result.output_iteration + (result.stop_reason === "handoff_supported"
+              ? " shows the required handoff"
+              : " met the measured target")}</strong></p>
           {!!result.output_feedback?.length && (
             <div role="status">
               <strong>Changes required on the reviewed take</strong>
@@ -272,6 +331,7 @@ export default function ShotRepair({
   const [customInstruction, setInstruction] = useState<string | null>(null);
   const instruction = customInstruction ?? shot.description.slice(0, 3000);
   const [mode, setMode] = useState<RepairJob["mode"]>("visual");
+  const [actionReview, setActionReview] = useState<ActionReview>("auto");
   const [openingBySource, setOpeningBySource] = useState<Record<string, string>>({});
   const opening = openingBySource[sourceId] ?? "";
   const [limit, setLimit] = useState("10");
@@ -382,6 +442,7 @@ export default function ShotRepair({
           language,
           instruction: instruction.trim(),
           mode,
+          ...(mode === "visual" && { action_review: actionReview }),
           source_asset_id: sourceId || null,
           ...(sourceId && opening && mode === "visual" && { corrected_opening_id: opening }),
           max_iterations: Number(limit),
@@ -451,6 +512,15 @@ export default function ShotRepair({
             <option value="technical">Technical frame defects only</option>
           </select>
         </Field>
+        {mode === "visual" && (
+          <Field label="Action review" hint="Handoff review looks for grip formation, shared support, release and solo carry.">
+            <select value={actionReview} onChange={(e) => setActionReview(e.target.value as ActionReview)}>
+              <option value="auto">Detect handoffs from the shot direction</option>
+              <option value="handoff">Require handoff evidence</option>
+              <option value="general">General visual review</option>
+            </select>
+          </Field>
+        )}
         {sourceId && mode === "visual" && (
           <Field label="Corrected opening frame" hint="Choose an edited project image to regenerate the entire performance from that pose.">
             <select value={opening} onChange={(e) => setOpeningBySource({ ...openingBySource, [sourceId]: e.target.value })}>

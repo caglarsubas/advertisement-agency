@@ -12,6 +12,7 @@ type Entry = {
   recorded_at: string;
 };
 type MetricsResult = {
+  generated_retake_ids?: string[];
   accepted_shots: number;
   total_shots: number;
   finished_minutes: number;
@@ -101,7 +102,9 @@ export default function Metrics({
   useEffect(() => {
     void load().catch((e) => setError(e.message));
   }, [load, p.version, renderState]);
-  const candidates = p.assets.filter((a) => a.provenance?.review_iteration != null);
+  const candidates = p.assets.filter((a) =>
+    a.provenance?.review_iteration != null || data?.generated_retake_ids?.includes(a.id),
+  );
   const shots = p.shots.filter((s) => pictureFor(s, aspect) || candidates.some((a) => a.provenance?.shot === s.id));
   const selectedShot = shots.find((s) => s.id === shot);
   const selectedPicture = selectedShot && pictureFor(selectedShot, aspect);

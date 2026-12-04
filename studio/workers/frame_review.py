@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..providers import _allow, connectors
 from ..providers.assets import _decode
+from .grip_review import REVISION as HANDOFF_REVISION, assess_handoff
 from .media_io import _probe
 from .shot_repair import _picture
 from .temporal_stability import contrast_drift_events, temporal_findings
@@ -465,6 +466,7 @@ def review_frames(
     *,
     instruction: str = "",
     mode: Literal["technical", "visual"] = "visual",
+    review_handoff: bool = False,
     region: tuple[float, float, float, float] | None = None,
     check_active: Callable[[], None] | None = None,
 ) -> dict:
@@ -477,6 +479,8 @@ def review_frames(
         raise ValueError(
             "Choose technical or visual review and directions up to 16,000 characters."
         )
+    if review_handoff and mode != "visual":
+        raise ValueError("A handoff needs visual review.")
     if region is not None:
         if (
             len(region) != 4
@@ -499,12 +503,15 @@ def review_frames(
         raise ValueError("A video stream is required for frame review.")
     model, digest = _vision_model() if mode == "visual" else (None, None)
     signature_data = [REVIEW_REVISION, mode, model, digest, region, instruction]
+    if review_handoff:
+        signature_data.append(HANDOFF_REVISION)
     signature = hashlib.sha256(
         json.dumps(signature_data, separators=(",", ":")).encode()
     ).hexdigest()
 
     uncertain = set()
     windows = []
+    handoff = None
     with TemporaryDirectory(prefix="studio-frame-review-") as directory:
         root = Path(directory)
         _decode(
@@ -586,6 +593,34 @@ def review_frames(
                     }
                 )
 
+        if review_handoff:
+            if check_active:
+                check_active()
+            times = timing.get("frame_times") or [
+                n / timing["fps"] for n in range(count)
+            ]
+            handoff = assess_handoff(
+                frames,
+                times,
+                model=model,
+                region=region,
+                instruction=instruction,
+                check_active=check_active,
+            )
+            if handoff["status"] != "supported":
+                # A missing grasp is an action-level obligation, not a count of bad frames.
+                # Retake the complete action; the diagnostic does not localize every bad pixel.
+                hints.append(
+                    dict(
+                        category="action",
+                        severity="critical",
+                        start_frame=0,
+                        end_frame=count - 1,
+                        description=handoff["direction"],
+                        origin="handoff_review",
+                    )
+                )
+
     if windows and all(w["verdict"] == "unassessed" for w in windows):
         raise InvalidWindow(
             "The visual reviewer returned an invalid assessment for every frame window."
@@ -608,6 +643,7 @@ def review_frames(
         "revision": REVIEW_REVISION,
         "region": region,
         "visual_reviewed": mode == "visual",
+        **({"handoff_evidence": handoff} if handoff is not None else {}),
         "findings": findings,
         "review_hints": hints,
         "affected_frames": len(affected),
