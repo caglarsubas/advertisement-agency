@@ -24,7 +24,11 @@ def describes_handoff(shot, instruction=""):
             r"\b(hand[- ]?offs?|handovers?|hand(?:s|ed|ing)? over|hand[- ]to[- ]hand|"
             r"takes? (?:its|the) weight|elden ele|elinden al[ıi]r)\b"
             r"|\bhands? (?:the |a |an |her |him |over ).{0,36}\b(?:to|over|cup|glass|bag|box)\b"
-            r"|\bpass(?:es|ing)? (?:the |a |an ).{1,30}\bto\b",
+            r"|\bpass(?:es|ing)? (?:the |a |an ).{1,30}\bto\b"
+            r"|\b(?:grip|grips|grasps?|takes?) (?:it|the [\w-]+) while [^.!?]{1,45}?"
+            r"(?:still )?holds? (?:it|the [\w-]+)\b[^.!?]{0,55}?"
+            r"(?:carr(?:y|ies) (?:it|the [\w-]+) alone|(?:lets? go|releases? it))\b"
+            r"|\bgiver(?:'s)? release\b.{0,100}\bsolo carry\b",
             text,
         )
     )

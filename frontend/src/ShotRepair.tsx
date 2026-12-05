@@ -27,6 +27,16 @@ type Iteration = {
   unassessed_ranges?: [number, number][];
   scene_comparison?: { requires_review: boolean; reason: string };
   handoff_evidence?: HandoffEvidence;
+  action_evidence?: {
+    status: "supported" | "missing" | "unverified";
+    observations: {
+      phase: "before" | "event" | "after";
+      frame: number;
+      visibility: "shown" | "contradicted" | "unreadable";
+      observation: string;
+    }[];
+    error?: string;
+  };
 };
 type RepairJob = {
   id: string;
@@ -70,6 +80,7 @@ const stopLabels: Record<string, string> = {
   iteration_limit: "Repair limit reached",
   review_inconclusive: "Review inconclusive",
   handoff_supported: "Handoff supported by frame evidence",
+  action_supported: "Requested action supported by frame evidence",
 };
 
 function evidenceUrl(file: string, item: Iteration, finding: Pick<FrameFinding, "start_frame" | "end_frame">) {
@@ -89,16 +100,38 @@ const handoffChecks: Record<string, string> = {
   solo_carry: "Carry after release",
 };
 
+function FrameCitation({ item, file, frame }: { item: Iteration; file?: string; frame: number }) {
+  const label = "Frame " + frame;
+  return file && item.fps > 0 ? (
+    <a href={evidenceUrl(file, item, { start_frame: frame, end_frame: frame })}
+      target="_blank" rel="noreferrer">{label}</a>
+  ) : <>{label}</>;
+}
+
+function ActionResults({ item, file }: { item: Iteration; file?: string }) {
+  const evidence = item.action_evidence;
+  if (!evidence) return null;
+  return (
+    <details>
+      <summary>Requested action · {titleOf(evidence.status)}</summary>
+      {evidence.error && <p>{evidence.error}</p>}
+      {evidence.observations.length > 0 && (
+        <ol>
+          {evidence.observations.map(pose => (
+            <li key={pose.phase}>
+              <strong>{titleOf(pose.phase)}</strong> · <FrameCitation item={item} file={file} frame={pose.frame} />
+              {" · "}{titleOf(pose.visibility)}. {pose.observation}
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}
+
 function HandoffResults({ item, file }: { item: Iteration; file?: string }) {
   const evidence = item.handoff_evidence;
   if (!evidence) return null;
-  function frameCitation(frame: number) {
-    const label = "Frame " + frame;
-    return file && item.fps > 0 ? (
-      <a href={evidenceUrl(file, item, { start_frame: frame, end_frame: frame })}
-        target="_blank" rel="noreferrer">{label}</a>
-    ) : label;
-  }
   return (
     <div>
       <p><strong>Handoff · {titleOf(evidence.status)}</strong></p>
@@ -109,7 +142,7 @@ function HandoffResults({ item, file }: { item: Iteration; file?: string }) {
             <strong>{handoffChecks[key] ?? titleOf(key)}</strong> · {titleOf(check.status)}
             <p>{check.description}</p>
             {check.frames.map((frame, i) => (
-              <span key={frame}>{i > 0 && " · "}{frameCitation(frame)}</span>
+              <span key={frame}>{i > 0 && " · "}<FrameCitation item={item} file={file} frame={frame} /></span>
             ))}
           </li>
         ))}
@@ -119,7 +152,7 @@ function HandoffResults({ item, file }: { item: Iteration; file?: string }) {
           <summary>Frame observations ({evidence.observations.length})</summary>
           <ul>
             {evidence.observations.map((pose) => (
-              <li key={pose.frame}>{frameCitation(pose.frame)} · {pose.observation}</li>
+              <li key={pose.frame}><FrameCitation item={item} file={file} frame={pose.frame} /> · {pose.observation}</li>
             ))}
           </ul>
         </details>
@@ -210,6 +243,7 @@ function RepairResults({ job }: { job: RepairJob }) {
             <details className="evidence-row" key={item.iteration}>
               <summary>
                 {takeName(item.iteration)} · {percent(item.mistake_ratio)}
+                {item.action_evidence && " · Requested action " + item.action_evidence.status}
                 {item.handoff_evidence && " · Handoff " + item.handoff_evidence.status}
                 {item.iteration === result.best_iteration &&
                   " · Lowest measured ratio"}
@@ -220,6 +254,7 @@ function RepairResults({ job }: { job: RepairJob }) {
                 {item.unassessed_frames} unassessed
               </p>
               {item.scene_comparison?.requires_review && <p>{item.scene_comparison.reason}</p>}
+              <ActionResults item={item} file={job.files?.["take_" + item.iteration]} />
               <HandoffResults item={item} file={job.files?.["take_" + item.iteration]} />
               {job.files?.["take_" + item.iteration] && (
                 <a href={job.files["take_" + item.iteration]} target="_blank" rel="noreferrer">Watch this take</a>
@@ -274,6 +309,7 @@ function RepairResults({ job }: { job: RepairJob }) {
             ? "Starting take retained"
             : "Repair " + result.output_iteration + (result.stop_reason === "handoff_supported"
               ? " shows the required handoff"
+              : result.stop_reason === "action_supported" ? " shows the requested action"
               : " met the measured target")}</strong></p>
           {!!result.output_feedback?.length && (
             <div role="status">

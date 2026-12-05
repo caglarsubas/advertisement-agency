@@ -6,7 +6,7 @@ from .domain import identifier
 from .ingredients import HANDOFF_DIRECTION
 from .jobs import mark
 from .providers.connectors import ProviderError
-from .repair_evidence import TECHNICAL, preview_iteration
+from .repair_evidence import TECHNICAL, preview_iteration, unresolved_action
 from .workers.frame_review import compare_scene_signatures, review_frames
 from .workers.media_io import _probe
 from .workers.shot_repair import generate_candidate
@@ -45,12 +45,10 @@ def _improves(candidate, best):
     # An unreadable hand must not earn a win by removing previously visible evidence.
     if candidate["unassessed_frames"] > best["unassessed_frames"]:
         return False
-    required = best.get("handoff_evidence")
-    if required and candidate.get("handoff_evidence", {}).get("status") != "supported":
+    if unresolved_action(candidate, required_by=best):
         return False
     if (
-        required
-        and required["status"] != "supported"
+        unresolved_action(best)
         and candidate["affected_frames"] <= best["affected_frames"]
     ):
         return True
@@ -356,7 +354,9 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
             # The editor supplied a replacement even when the critic missed the original fault.
             actionable = True
         if i == 0 and not baseline and not actionable:
-            uncertain = best["unassessed_frames"] or needs_editor
+            uncertain = (
+                best["unassessed_frames"] or needs_editor or unresolved_action(best)
+            )
             result["stop_reason"] = (
                 "review_inconclusive" if uncertain else "baseline_clear"
             )
@@ -366,22 +366,23 @@ def run_repair_loop(db, pid, rid, owner, doc, paths, out):
                 reduction is not None
                 and reduction >= params["target_reduction"]
                 or baseline == 0
-                and history[0].get("handoff_evidence", {}).get("status")
-                in {"contradicted", "unverified"}
+                and unresolved_action(history[0])
             )
-            and (
-                not params.get("review_handoff")
-                or best["handoff_evidence"]["status"] == "supported"
-            )
+            and not unresolved_action(best, required_by=history[0])
             and not best["unassessed_frames"]
             and not result["verification_gaps"]
             and not _severity_frames(best)
         ):
-            result["stop_reason"] = (
-                "review_inconclusive"
-                if needs_editor
-                else ("target_reached" if baseline else "handoff_supported")
-            )
+            if needs_editor:
+                result["stop_reason"] = "review_inconclusive"
+            elif baseline:
+                result["stop_reason"] = "target_reached"
+            else:
+                result["stop_reason"] = (
+                    "handoff_supported"
+                    if params.get("review_handoff")
+                    else "action_supported"
+                )
         elif not actionable:
             result["stop_reason"] = "review_inconclusive"
         state["pending"] = None

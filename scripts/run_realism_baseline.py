@@ -261,7 +261,7 @@ def _bind(root, conn, manifest, resume):
     return digest, record
 
 
-def _claim(conn, case_id, signal_stop):
+def _claim(conn, case_id, signal_stop, *, stage="generation"):
     # The short transaction gives stop and the start of the next case a defined order.
     with conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -276,9 +276,9 @@ def _claim(conn, case_id, signal_stop):
             )
             return False
         conn.execute(
-            """UPDATE control SET status='running',current_case=?,stage='generation',
+            """UPDATE control SET status='running',current_case=?,stage=?,
                         error=NULL,updated_at=? WHERE id=1""",
-            (case_id, _now()),
+            (case_id, stage, _now()),
         )
         return True
 

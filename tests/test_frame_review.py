@@ -340,3 +340,212 @@ def test_identical_rasters_contradict_motion_and_preserve_static_hand_finding(
     assert [f.get("transition_frames") for f in result["findings"]] == [None, [2, 3]]
     assert result["unassessed_ranges"] == [[1, 2]]
     assert result["windows"][0]["verdict"] == "defect"
+
+
+def test_whole_shot_omission_reaches_repair_with_source_frames(clip, monkeypatch):
+    from studio.workers import action_review
+    import copy
+    import hashlib
+
+    path = clip(range(30, 41))
+    instruction = "Show a hand lifting the carton off the shelf."
+    monkeypatch.setattr(frame_review, "_vision_model", lambda: ("vision", "digest"))
+    monkeypatch.setattr(
+        frame_review,
+        "_visual_window",
+        lambda *args: frame_review.WindowReport(
+            verdict="clear",
+            observation="The carton remains on the shelf. The lift is missing.",
+            uncertain_frames=[],
+            findings=[],
+        ),
+    )
+    reports = []
+
+    def request(route, key, endpoint, payload):
+        assert "The lift is missing" in payload["messages"][0]["content"]
+        assert payload["messages"][0]["images"][0]
+        reports.append(
+            payload["format"]["properties"]["event"]["properties"]["frame"]["enum"]
+        )
+        return {
+            "message": {
+                "content": json.dumps(
+                    dict(
+                        action_type="changing",
+                        before=dict(
+                            frame=0,
+                            visibility="shown",
+                            observation="A carton rests on a horizontal shelf.",
+                        ),
+                        event=dict(
+                            frame=4,
+                            visibility="contradicted",
+                            observation="The carton stays on the shelf and there is no hand.",
+                        ),
+                        after=dict(
+                            frame=10,
+                            visibility="contradicted",
+                            observation="The carton is still supported by the shelf.",
+                        ),
+                        transitions=[],
+                    )
+                )
+            }
+        }
+
+    monkeypatch.setattr(action_review.connectors, "_request", request)
+    live = frame_review.review_frames(path, instruction=instruction)
+    assert live["action_evidence"]["status"] == "missing"
+    assert live["affected_frames"] == 2
+    assert [f["start_frame"] for f in live["findings"]] == [4, 10]
+    assert (
+        live["review_hints"][-1]["start_frame"] == 0
+        and live["review_hints"][-1]["end_frame"] == 10
+    )
+    assert "Retake the full action" in live["review_hints"][-1]["description"]
+
+    # A v4 receipt includes the baseline's original direction, identity and unchanged local windows.
+    prior = frame_review.review_frames(path)
+    prior.update(
+        revision=frame_review.WINDOW_REVISION,
+        review_instruction=instruction,
+        window_frames=8,
+        review_signature=frame_review._signature(
+            frame_review.WINDOW_REVISION,
+            "visual",
+            "vision",
+            "digest",
+            None,
+            instruction,
+            False,
+        ),
+    )
+    original = copy.deepcopy(prior)
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    replay = frame_review.rescore_saved_review(path, prior, expected_video_sha256=sha)
+    assert replay["reused_window_signature"] == original["review_signature"]
+    assert replay["review_signature"] == live["review_signature"]
+    assert replay["action_evidence"] == live["action_evidence"]
+    assert (
+        replay["findings"] == live["findings"]
+        and replay["mistake_ratio"] == live["mistake_ratio"]
+    )
+    assert len(reports) == 2
+    assert prior == original
+    with pytest.raises(ValueError, match="hash"):
+        frame_review.rescore_saved_review(path, prior, expected_video_sha256="0" * 64)
+    with pytest.raises(ValueError, match="direction"):
+        frame_review.rescore_saved_review(
+            path, dict(prior, review_instruction="Altered"), expected_video_sha256=sha
+        )
+    with pytest.raises(ValueError, match="raster or timeline"):
+        frame_review.rescore_saved_review(
+            path, dict(prior, picture_sha256="0" * 64), expected_video_sha256=sha
+        )
+
+
+@pytest.mark.parametrize(
+    ("event", "action_type", "repeated", "status"),
+    [
+        ("The required lift is not visible.", "changing", set(), "unverified"),
+        (
+            "The released hand is not touching the handle.",
+            "changing",
+            set(),
+            "supported",
+        ),
+        ("The parcel slides across three marks.", "changing", {1, 2}, "unverified"),
+        ("The base remains in contact with the shelf.", "stable", {1, 2}, "supported"),
+    ],
+)
+def test_whole_shot_cannot_clear_denied_or_frozen_action_but_static_cues_can_pass(
+    tmp_path, monkeypatch, event, action_type, repeated, status
+):
+    from studio.workers import action_review
+
+    frames = []
+    for i in range(3):
+        path = tmp_path / f"f{i}.jpg"
+        Image.new("RGB", (32, 24), (80, 80, 80)).save(path)
+        frames.append(path)
+    observations = {
+        phase: dict(frame=i, visibility="shown", observation=note)
+        for i, (phase, note) in enumerate(
+            zip(
+                ("before", "event", "after"),
+                ("The target is visible.", event, "The target is on the surface."),
+            )
+        )
+    }
+    response = dict(
+        action_type=action_type,
+        **observations,
+        transitions=[
+            dict(
+                classification="ordinary_motion",
+                category="motion",
+                earlier_frame=0,
+                later_frame=1,
+                description="The camera pans past the parcel.",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        action_review.connectors,
+        "_request",
+        lambda *a: {"message": {"content": json.dumps(response)}},
+    )
+    evidence = action_review.assess_action(
+        frames, "Observe the action.", [], "model", repeated
+    )
+    assert evidence["status"] == status and evidence["findings"] == []
+    if event.startswith("The required"):
+        assert evidence["observations"][1]["conflicting_claim"]
+
+
+def test_whole_shot_transition_pairs_and_unreadable_evidence_are_separate(
+    tmp_path, monkeypatch
+):
+    from studio.workers import action_review
+
+    frames = []
+    for i in range(3):
+        path = tmp_path / f"f{i}.jpg"
+        Image.new("RGB", (32, 24), (80 + i * 10, 80, 80)).save(path)
+        frames.append(path)
+    observations = {
+        phase: dict(
+            frame=i, visibility="unreadable", observation="The grasp is behind the box."
+        )
+        for i, phase in enumerate(("before", "event", "after"))
+    }
+    transition = dict(
+        classification="physical_violation",
+        category="object_continuity",
+        earlier_frame=1,
+        later_frame=2,
+        description="The parcel loses opacity in free space.",
+    )
+    response = dict(action_type="changing", **observations, transitions=[transition])
+    monkeypatch.setattr(
+        action_review.connectors,
+        "_request",
+        lambda *a: {"message": {"content": json.dumps(response)}},
+    )
+    evidence = action_review.assess_action(
+        frames, "Watch the transfer.", [], "model", set()
+    )
+    merged = action_review.merge_action(
+        dict(frame_count=3, findings=[], review_hints=[], unassessed_ranges=[]),
+        evidence,
+    )
+    assert evidence["status"] == "unverified"
+    assert [(f["start_frame"], f["evidence_frames"]) for f in merged["findings"]] == [
+        (2, [1, 2])
+    ]
+    assert merged["unassessed_frames"] == 3 and merged["affected_frames"] == 1
+    assert merged["review_hints"][-1]["origin"] == "shot_action_review"
+    transition["later_frame"] = 10
+    bad = action_review.assess_action(frames, "Watch the transfer.", [], "model", set())
+    assert bad["status"] == "unverified" and bad["error"] and not bad["findings"]
