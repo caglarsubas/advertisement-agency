@@ -539,13 +539,16 @@ def test_new_jump_cannot_move_to_other_frames_for_a_lower_score():
 
 
 @pytest.mark.parametrize("status", ["missing", "unverified", None])
-def test_lower_ratio_cannot_publish_an_unresolved_action(project, monkeypatch, status):
+@pytest.mark.parametrize("signal", ["action_evidence", "family_evidence"])
+def test_lower_ratio_cannot_publish_an_unresolved_action(
+    project, monkeypatch, status, signal
+):
     client, doc = project
 
     def review(i):
         assessment = fixture_review(6 if i == 0 else 0, i)
         if i == 0 or status is not None:
-            assessment["action_evidence"] = {"status": "missing" if i == 0 else status}
+            assessment[signal] = {"status": "missing" if i == 0 else status}
         return assessment
 
     stub_workers(monkeypatch, review)

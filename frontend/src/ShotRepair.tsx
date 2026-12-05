@@ -28,6 +28,17 @@ type Iteration = {
   unassessed_ranges?: [number, number][];
   scene_comparison?: { requires_review: boolean; reason: string };
   handoff_evidence?: HandoffEvidence;
+  family_evidence?: {
+    status: "supported" | "missing" | "unverified";
+    comparison?: {
+      difference_or_agreement: string;
+      beginning: { frame: number; visible: string };
+      middle: { frame: number; visible: string };
+      ending: { frame: number; visible: string };
+    };
+    reason?: string;
+    error?: string;
+  };
   action_evidence?: {
     status: "supported" | "missing" | "unverified";
     observations: {
@@ -126,6 +137,29 @@ function ActionResults({ item, file }: { item: Iteration; file?: string }) {
           ))}
         </ol>
       )}
+    </details>
+  );
+}
+
+function BriefComparison({ item, file }: { item: Iteration; file?: string }) {
+  const evidence = item.family_evidence;
+  if (!evidence) return null;
+  const comparison = evidence.comparison;
+  return (
+    <details>
+      <summary>Visible action compared with the brief · {titleOf(evidence.status)}</summary>
+      {evidence.reason && <p>{evidence.reason}</p>}
+      {evidence.error && <p>{evidence.error}</p>}
+      {comparison && <>
+        <p>{comparison.difference_or_agreement}</p>
+        <ol>
+          {[comparison.beginning, comparison.middle, comparison.ending].map(pose => (
+            <li key={pose.frame}>
+              <FrameCitation item={item} file={file} frame={pose.frame} /> · {pose.visible}
+            </li>
+          ))}
+        </ol>
+      </>}
     </details>
   );
 }
@@ -257,6 +291,7 @@ function RepairResults({ job }: { job: RepairJob }) {
               </p>
               {item.scene_comparison?.requires_review && <p>{item.scene_comparison.reason}</p>}
               <ActionResults item={item} file={job.files?.["take_" + item.iteration]} />
+              <BriefComparison item={item} file={job.files?.["take_" + item.iteration]} />
               <HandoffResults item={item} file={job.files?.["take_" + item.iteration]} />
               {job.files?.["take_" + item.iteration] && (
                 <a href={job.files["take_" + item.iteration]} target="_blank" rel="noreferrer">Watch this take</a>
