@@ -26,11 +26,13 @@ from .grip_review import REVISION as HANDOFF_REVISION, assess_handoff
 from .media_io import _probe
 from .shot_repair import _picture
 from .temporal_stability import contrast_drift_events, temporal_findings
-from . import tracked_review
+from .temporal_visibility import assess_visibility
+from . import family_review, tracked_review
 
 
 WINDOW_REVISION = "shot-frame-review-v4"
-REVIEW_REVISION = "shot-frame-review-v5"
+SAVED_ACTION_REVISION = "shot-frame-review-v5"
+REVIEW_REVISION = "shot-frame-review-v6"
 MAX_FRAMES = 1200
 WINDOW = 8
 
@@ -260,33 +262,37 @@ def _visual_window(frames, first, last, instruction, region, model, exact_repeat
         if pairs
         else ""
     )
+    detail = (
+        "Where hands meet a cup, trace the same palm, thumb, exposed fingertips, rim and gaps "
+        "through contact and release. Distinguish support from two people touching it. "
+        if tracked_review.is_cup_brief(instruction)
+        else "Where a hand is visible, trace the same palm and each exposed contour before judging anatomy. "
+    )
     prompt = (
-        f"Inspect adjacent frames {first}–{last} inclusive of a video, in reading order. The top strip shows "
-        "the full scene at the beginning, middle and end of THIS window. Use the larger panels for pixel evidence. "
-        "Look closely at transitions, not just at whether two endpoints resemble plausible poses. Consider "
-        "changing digit silhouettes, doubled or translucent contours, object identity, contact and release, "
-        "weight-bearing, motion, and background continuity. Natural overlap, ordinary blur or motion is clear. "
-        "Choose verdict clear if you see no specific visible error and return findings=[]. Choose uncertain when "
-        "you cannot resolve the action or a suspected error, and list those frame numbers in uncertain_frames. "
-        "Choose defect only if you can point to a visible error in specific frames. Identify the affected body "
-        "part or object. For a visible change, supply transition_frames=[earlier, later] naming the exact "
-        "two panels showing it. For a defect visible within a single pose, leave transition_frames null. "
-        "When a digit change or disappearing hand is reported, identify the person, side, and wrist, then "
-        "trace the same palm, thumb and each exposed fingertip forward across adjacent frames. Compare "
-        "the cup rim and handle with the moving fingertip boundaries. Describe which contour splits, "
-        "appears, vanishes, elongates or loses its connection. Distinguish a visible change in contact "
-        "or support from two people merely touching the cup. If the cup or another finger can hide a "
-        "digit, report the visible occlusion. If the digit, wrist or weight transfer cannot be traced, "
-        "mark those frames uncertain. A static malformed hand can be a finding across identical frames. "
-        "Include only demonstrably affected frames in each finding. If a movement is plausible, expected or "
-        "imperceptible, do not list it. Critical means a broken main action, major disrupts continuity, "
-        "minor is a visible cosmetic defect. Never count a hidden finger as missing. The shot brief below "
-        "describes intentions, not observations. Do not assume that the stated action occurred.\n"
+        f"Inspect adjacent native frames {first}–{last} in reading order. The top strip shows the full "
+        "scene. The larger panels include one context frame where available. Name the actual visible "
+        "subject and a fixed scene reference. Describe the subject's position, orientation, contact and "
+        "appearance relative to that reference. Distinguish subject movement from camera travel. "
+        "A requested action may happen elsewhere in the shot. Flag a local physical fault only when "
+        "the displayed pixels show it. Ordinary occlusion, blur and motion are plausible. "
+        + detail
+        + "Choose clear for no localized defect, with empty findings and uncertain_frames. Choose "
+        "uncertain for unresolved visible detail and list those frames. Choose defect for a specific "
+        "observable fault and cite the affected object or body part. For a change, supply "
+        "transition_frames=[earlier,later] identifying the two panels. Use null for a static flaw. "
+        "Never count a hidden digit as missing. Use critical for a broken main action, major for "
+        "disrupted continuity and minor for a cosmetic flaw. Give each observation in one short "
+        "sentence. The shot brief describes intentions and cannot establish what the frames show.\n"
         + repeat_note
         + instruction
     )
     schema = WindowReport.model_json_schema()
-    schema["$defs"]["VisualFinding"]["required"].append("transition_frames")
+    finding = schema["$defs"]["VisualFinding"]
+    finding["required"].append("transition_frames")
+    allowed = list(range(first, last + 1))
+    for field in ("start_frame", "end_frame"):
+        finding["properties"][field]["enum"] = allowed
+    schema["properties"]["uncertain_frames"]["items"]["enum"] = allowed
     response = connectors._request(
         connectors.ROUTES["ollama"],
         "",
@@ -562,7 +568,9 @@ def review_frames(
     uncertain = set()
     windows = []
     handoff = None
+    visibility = None
     action = None
+    family = None
     with _decoded_frames(path, stream) as frames:
         count = len(frames)
         timing = _frame_timing(path, count)
@@ -582,21 +590,38 @@ def review_frames(
                 if check_active:
                     check_active()
                 last = min(count - 1, first + WINDOW - 1)
+                attempts = 1
                 try:
                     result = _visual_window(
                         frames, first, last, instruction, region, model, exact_repeats
                     )
-                except InvalidWindow as exc:
-                    uncertain.update(range(first, last + 1))
-                    windows.append(
-                        dict(
-                            start_frame=first,
-                            end_frame=last,
-                            verdict="unassessed",
-                            observation=str(exc),
+                except InvalidWindow:
+                    # Retry only this interval. Valid windows keep their own observations.
+                    try:
+                        result = _visual_window(
+                            frames,
+                            first,
+                            last,
+                            instruction
+                            + "\nRetry this interval. Use one short observation, "
+                            "valid frame labels and a complete report.",
+                            region,
+                            model,
+                            exact_repeats,
                         )
-                    )
-                    continue
+                    except InvalidWindow as exc:
+                        uncertain.update(range(first, last + 1))
+                        windows.append(
+                            dict(
+                                start_frame=first,
+                                end_frame=last,
+                                verdict="unassessed",
+                                attempts=2,
+                                observation=str(exc),
+                            )
+                        )
+                        continue
+                    attempts = 2
                 result = _check_transition_evidence(
                     result, exact_repeats, first, last, count
                 )
@@ -611,8 +636,18 @@ def review_frames(
                         "end_frame": last,
                         "verdict": result.verdict,
                         "observation": result.observation,
+                        "attempts": attempts,
                     }
                 )
+
+        if mode == "visual":
+            if check_active:
+                check_active()
+            times = timing.get("frame_times") or [
+                i / timing["fps"] for i in range(count)
+            ]
+            visibility = assess_visibility(frames, times, model)
+            findings.extend(visibility["findings"])
 
         if review_handoff and not use_tracks:
             if check_active:
@@ -646,6 +681,9 @@ def review_frames(
             if check_active:
                 check_active()
             action = assess_action(frames, instruction, windows, model, exact_repeats)
+            if check_active:
+                check_active()
+            family = family_review.assess_family(frames, instruction, model)
 
     if windows and all(w["verdict"] == "unassessed" for w in windows):
         raise InvalidWindow(
@@ -670,6 +708,7 @@ def review_frames(
         "region": region,
         "visual_reviewed": mode == "visual",
         **({"handoff_evidence": handoff} if handoff is not None else {}),
+        **({"visibility_evidence": visibility} if visibility is not None else {}),
         "findings": findings,
         "review_hints": hints,
         "affected_frames": len(affected),
@@ -680,6 +719,8 @@ def review_frames(
     }
     if action is not None:
         assessment = merge_action(assessment, action)
+    if family is not None:
+        assessment = family_review.merge_family(assessment, family)
     if use_tracks:
         evidence = tracked_review.review_tracked_handoff(
             path, check_active=check_active
@@ -753,8 +794,8 @@ def rescore_saved_review(
         action = assess_action(frames, instruction, windows, model, repeated)
     base = dict(
         prior,
-        revision=REVIEW_REVISION,
-        review_signature=_signature(REVIEW_REVISION, *args),
+        revision=SAVED_ACTION_REVISION,
+        review_signature=_signature(SAVED_ACTION_REVISION, *args),
         reused_window_signature=prior["review_signature"],
         window_revision=WINDOW_REVISION,
     )

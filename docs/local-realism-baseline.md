@@ -76,3 +76,19 @@ uv run --no-sync --env-file .env.local python scripts/rescore_tracked_handoffs.p
 ```
 
 The command verifies each original video and prior review receipt. It runs the new stage where the brief asks for a cup handoff, and keeps the existing review for other briefs. Use `status` or `stop` with `--output`, and `resume` with the original run arguments. For an experimental detector that has failed its controls, `--diagnostic-only` records evidence without replacing the prior verdict.
+
+## Fresh review across failure families
+
+Use the full review command to compare reviewer versions on the same delivered footage. Each case starts from its original MP4 and production brief. The run decodes the video again, reviews every eight-frame window, measures changes in local object appearance and compares the observed action with the requested cue. A provisioned cup tracker runs on eligible handoffs. An observer describes the pixels before seeing the brief. The review receipt retains that inventory, the comparison and its cited frames.
+
+```sh
+source_dir=data/realism-baseline/2026-12-05-local
+fresh_dir=data/realism-rescore/2026-12-05-fresh-families
+
+uv run --no-sync --env-file .env.local python scripts/run_fresh_family_review.py run \
+  --source "$source_dir" --output "$fresh_dir"
+```
+
+The manifest records each original MP4 digest, model weights, reviewer implementation and run ID. Select an unused output directory for an independent rerun. Use `status --output "$fresh_dir"` to inspect the current case, `stop --output "$fresh_dir"` to stop at a case boundary, or `resume --source "$source_dir" --output "$fresh_dir"` to continue the same run. Resume verifies completed checkpoints. Each receipt records the native timeline, visual findings and uncertainties. An unassessed window means its model responses were unusable after a retry.
+
+Score changes against the original frame-linked primary issue on each clip. The local study's independent adjudications identify the fresh formal finding and visible frames for each credited match. Report retained catches, recoveries and regressions together, and distinguish reference-unclear clips from known positives.

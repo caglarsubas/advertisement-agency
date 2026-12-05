@@ -81,7 +81,7 @@ def unresolved_action(review, *, required_by=None):
     """Check every action assessment that this take or its comparison requires."""
     return any(
         (review.get(key) or {}).get("status") != "supported"
-        for key in ("action_evidence", "handoff_evidence")
+        for key in ("action_evidence", "handoff_evidence", "family_evidence")
         if key in review or key in (required_by or {})
     )
 
