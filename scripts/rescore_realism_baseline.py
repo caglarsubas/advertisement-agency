@@ -59,7 +59,7 @@ def _sources(source):
         "kind": KIND,
         "source_manifest_sha256": digest,
         "source_reviewer": original,
-        "reviewer_revision": frame_review.REVIEW_REVISION,
+        "reviewer_revision": frame_review.SAVED_ACTION_REVISION,
         "method": "Reuse verified visual windows and run a fresh shot-wide pixel review.",
         "implementation_sha256": {
             name: baseline._sha(Path(frame_review.__file__).with_name(name))

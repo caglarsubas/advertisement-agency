@@ -44,7 +44,7 @@ def study(tmp_path, monkeypatch):
         calls.append(movie.parents[1].name)
         return dict(
             prior,
-            revision=rescore.frame_review.REVIEW_REVISION,
+            revision=rescore.frame_review.SAVED_ACTION_REVISION,
             action_evidence={
                 "status": "unverified",
                 "sampled_frames": [0, 1, 2],

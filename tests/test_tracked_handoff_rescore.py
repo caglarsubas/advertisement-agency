@@ -63,7 +63,7 @@ def inputs(tmp_path, monkeypatch):
     def revise(path, prior, **kwargs):
         return dict(
             prior,
-            revision=v5.frame_review.REVIEW_REVISION,
+            revision=v5.frame_review.SAVED_ACTION_REVISION,
             action_evidence={
                 "status": "unverified",
                 "sampled_frames": [0, 1],

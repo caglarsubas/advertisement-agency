@@ -265,6 +265,7 @@ def test_one_malformed_window_preserves_other_evidence_and_marks_only_that_windo
     responses = iter(
         [
             {"message": {"content": "incomplete"}},
+            {"message": {"content": "incomplete"}},
             {
                 "message": {
                     "content": json.dumps(
@@ -349,6 +350,11 @@ def test_whole_shot_omission_reaches_repair_with_source_frames(clip, monkeypatch
 
     path = clip(range(30, 41))
     instruction = "Show a hand lifting the carton off the shelf."
+    monkeypatch.setattr(
+        frame_review.family_review,
+        "assess_family",
+        lambda *args: {"status": "unverified", "findings": []},
+    )
     monkeypatch.setattr(frame_review, "_vision_model", lambda: ("vision", "digest"))
     monkeypatch.setattr(
         frame_review,
@@ -425,7 +431,8 @@ def test_whole_shot_omission_reaches_repair_with_source_frames(clip, monkeypatch
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     replay = frame_review.rescore_saved_review(path, prior, expected_video_sha256=sha)
     assert replay["reused_window_signature"] == original["review_signature"]
-    assert replay["review_signature"] == live["review_signature"]
+    assert replay["revision"] == frame_review.SAVED_ACTION_REVISION
+    assert replay["review_signature"] != live["review_signature"]
     assert replay["action_evidence"] == live["action_evidence"]
     assert (
         replay["findings"] == live["findings"]
@@ -556,6 +563,11 @@ def test_provisioned_cup_review_uses_native_tracker_and_retains_general_evidence
 ):
     path = clip(range(30, 38))
     monkeypatch.setenv("STUDIO_TRACK_CUP_HANDOFF", "1")
+    monkeypatch.setattr(
+        frame_review.family_review,
+        "assess_family",
+        lambda *args: {"status": "unverified", "findings": []},
+    )
     monkeypatch.setattr(frame_review, "_vision_model", lambda: ("vision", "weights"))
     monkeypatch.setattr(
         frame_review,
