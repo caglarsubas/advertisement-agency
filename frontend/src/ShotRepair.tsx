@@ -11,7 +11,8 @@ type HandoffEvidence = {
   status: EvidenceStatus;
   details?: string;
   checks: Record<string, { status: EvidenceStatus; description: string; frames: number[] }>;
-  observations: { frame: number; observation: string }[];
+  observations?: { frame: number; observation: string }[];
+  tracks?: { frame_count: number };
 };
 type Iteration = {
   iteration: number;
@@ -147,7 +148,8 @@ function HandoffResults({ item, file }: { item: Iteration; file?: string }) {
           </li>
         ))}
       </ul>
-      {evidence.observations.length > 0 && (
+      {evidence.tracks && <p>{evidence.tracks.frame_count} source frames examined for both working hands and the cup.</p>}
+      {!!evidence.observations?.length && (
         <details>
           <summary>Frame observations ({evidence.observations.length})</summary>
           <ul>

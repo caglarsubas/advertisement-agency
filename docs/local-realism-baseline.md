@@ -52,3 +52,27 @@ uv run --no-sync --env-file .env.local python scripts/rescore_realism_baseline.p
 Use `status --output "$score_dir"` to inspect progress or `stop --output "$score_dir"` to stop after the current clip. Resume with `resume --source "$source_dir" --output "$score_dir"`. A resumed study verifies the frozen reviewer code, weights and input receipts before evaluating more clips. Run and resume accept `--limit` for a bounded batch.
 
 To measure detection, compare each structured finding with the physical issue in the frozen reference labels. An unrelated alert in the same clip earns no credit for that issue.
+
+## Track hands and cups on native frames
+
+For a cup handoff, a provisioned worker detects the cup, people, body wrists and hand landmarks on each displayed frame. The event reviewer follows a particular cup and two working hands through approach, contact, giver withdrawal and receiver-only carry. The saved tracks include the source SHA-256, native timestamps, model digests and an observation for each frame. Missing localizations stay visible in the record. The tracked event verdict applies to the transfer; existing scene and temporal findings still apply to the shot.
+
+Install the local CPU worker with Python 3.12, provision the pinned detector weights, then compare a filmed handoff with a failed take. A successful qualification requires a supported positive and a localized contradiction on the negative.
+
+```sh
+uv sync --locked --python 3.12 --extra handoff-tracking
+uv run --no-sync python scripts/provision_handoff_tracking.py
+uv run --no-sync --env-file .env.local python scripts/qualify_handoff.py --tracked \
+  --positive "$filmed_clip" --negative "$failed_clip" --output "$qualification_json"
+```
+
+A separately provisioned interpreter can be selected with `STUDIO_HANDOFF_TRACKER_PYTHON`. With the three weights present in the configured model directory, eligible cup handoff reviews use tracking automatically. Set `STUDIO_HANDOFF_TRACKER_MODELS` to use another directory, or `STUDIO_TRACK_CUP_HANDOFF=0` to select the earlier sampled handoff reviewer. When the tracker sees no distinct pair of working hands, the existing local Ollama vision reviewer checks sampled full frames for evidence of incompatible framing. A missed detection alone leaves the transfer unverified.
+
+To compare a completed whole-shot rescore with this stage:
+
+```sh
+uv run --no-sync --env-file .env.local python scripts/rescore_tracked_handoffs.py run \
+  --source "$source_dir" --prior "$score_dir" --output "$tracked_dir"
+```
+
+The command verifies each original video and prior review receipt. It runs the new stage where the brief asks for a cup handoff, and keeps the existing review for other briefs. Use `status` or `stop` with `--output`, and `resume` with the original run arguments. For an experimental detector that has failed its controls, `--diagnostic-only` records evidence without replacing the prior verdict.

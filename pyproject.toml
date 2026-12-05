@@ -12,6 +12,12 @@ dependencies = [
 [project.optional-dependencies]
 infrastructure = ["psycopg[binary]>=3.2,<4", "boto3>=1.35,<2", "temporalio>=1.12,<2"]
 test = ["pytest>=8,<10"]
+handoff-tracking = [
+  "mediapipe==0.10.21; python_version < '3.13'",
+  "onnxruntime==1.32.0; python_version < '3.13'",
+  "opencv-contrib-python==4.11.0.86; python_version < '3.13'",
+  "numpy==1.26.4; python_version < '3.13'",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

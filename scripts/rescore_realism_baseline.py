@@ -153,9 +153,9 @@ def _process(source, output, case, manifest, digest):
     return baseline._sha(dest)
 
 
-def _guard_output(output):
+def _guard_output(output, kind=KIND):
     file = output / "manifest.json"
-    if file.exists() and baseline._load(file).get("kind") != KIND:
+    if file.exists() and baseline._load(file).get("kind") != kind:
         raise ValueError("This destination belongs to a different run.")
 
 
@@ -165,9 +165,35 @@ def run(source, output, *, resume=False, stopping=lambda: False, limit=None):
         raise ValueError(
             "Choose a separate output directory outside the source baseline."
         )
+    return run_checkpoints(
+        output,
+        KIND,
+        sources=lambda: _sources(source),
+        verify_source=lambda case, manifest: _source_receipt(source, case, manifest),
+        process=lambda case, manifest, digest: _process(
+            source, output, case, manifest, digest
+        ),
+        resume=resume,
+        stopping=stopping,
+        limit=limit,
+    )
+
+
+def run_checkpoints(
+    output,
+    kind,
+    *,
+    sources,
+    verify_source,
+    process,
+    resume=False,
+    stopping=lambda: False,
+    limit=None,
+):
+    """Persist one immutable review receipt per case, with safe stops and crash recovery."""
     if limit is not None and limit <= 0:
         raise ValueError("Limit must be positive.")
-    _guard_output(output)
+    _guard_output(output, kind)
     output.mkdir(exist_ok=True, parents=True)
     with (
         baseline._locked(output),
@@ -179,7 +205,7 @@ def run(source, output, *, resume=False, stopping=lambda: False, limit=None):
             if resume
             else 0
         )
-        manifest = _sources(source)
+        manifest = sources()
         digest, _ = baseline._bind(output, conn, manifest, resume)
         with conn:
             conn.execute(
@@ -195,7 +221,7 @@ def run(source, output, *, resume=False, stopping=lambda: False, limit=None):
                     raise ValueError(
                         f"Completed rescore receipt changed for {case['id']}."
                     )
-                _source_receipt(source, case, manifest)
+                verify_source(case, manifest)
         count = 0
         for case in manifest["scenarios"]:
             key = case["id"]
@@ -210,7 +236,7 @@ def run(source, output, *, resume=False, stopping=lambda: False, limit=None):
                 return baseline._snapshot(conn)
             started = time.monotonic()
             try:
-                checksum = _process(source, output, case, manifest, digest)
+                checksum = process(case, manifest, digest)
             except Exception as exc:
                 message = f"{type(exc).__name__}: {exc}"[:1800]
                 with conn:

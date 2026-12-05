@@ -26,6 +26,7 @@ from .grip_review import REVISION as HANDOFF_REVISION, assess_handoff
 from .media_io import _probe
 from .shot_repair import _picture
 from .temporal_stability import contrast_drift_events, temporal_findings
+from . import tracked_review
 
 
 WINDOW_REVISION = "shot-frame-review-v4"
@@ -553,6 +554,11 @@ def review_frames(
         REVIEW_REVISION, mode, model, digest, region, instruction, review_handoff
     )
 
+    use_tracks = (
+        review_handoff
+        and tracked_review.is_cup_brief(instruction)
+        and tracked_review.tracking_enabled()
+    )
     uncertain = set()
     windows = []
     handoff = None
@@ -608,7 +614,7 @@ def review_frames(
                     }
                 )
 
-        if review_handoff:
+        if review_handoff and not use_tracks:
             if check_active:
                 check_active()
             times = timing.get("frame_times") or [
@@ -672,7 +678,14 @@ def review_frames(
         "unassessed_ranges": _runs(uncertain),
         "windows": windows,
     }
-    return merge_action(assessment, action) if action is not None else assessment
+    if action is not None:
+        assessment = merge_action(assessment, action)
+    if use_tracks:
+        evidence = tracked_review.review_tracked_handoff(
+            path, check_active=check_active
+        )
+        assessment = tracked_review.merge_tracked_handoff(assessment, evidence)
+    return assessment
 
 
 def rescore_saved_review(
