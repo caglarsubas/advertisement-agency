@@ -48,6 +48,16 @@ def test_generate_one_take_without_exposing_the_review_cue(tmp_path, monkeypatch
     "family,prompt,handoff",
     [
         ("Human articulation", "A customer takes the weight of the cup.", True),
+        (
+            "Human articulation",
+            "The runner grips it while a teammate still holds it, then carries it alone.",
+            True,
+        ),
+        (
+            "Human articulation",
+            "The runner grips the baton while jogging. The spectator holds a sign.",
+            False,
+        ),
         ("Human articulation", "A runner bends one knee.", False),
         ("Kinematics", "A day passes on a clock face.", False),
     ],

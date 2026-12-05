@@ -77,12 +77,22 @@ def source_feedback(c, doc, shot, source, mode, confirmed):
     return list(dict.fromkeys(notes)), findings
 
 
+def unresolved_action(review, *, required_by=None):
+    """Check every action assessment that this take or its comparison requires."""
+    return any(
+        (review.get(key) or {}).get("status") != "supported"
+        for key in ("action_evidence", "handoff_evidence")
+        if key in review or key in (required_by or {})
+    )
+
+
 def preview_iteration(result):
     """An archived score can be examined even when its candidate failed delivery."""
     index = result.get("best_iteration")
     if not index or result.get("stop_reason") not in {
         "target_reached",
         "handoff_supported",
+        "action_supported",
     }:
         return 0
     entry = next((h for h in result["history"] if h["iteration"] == index), None)
@@ -90,10 +100,7 @@ def preview_iteration(result):
         not entry
         or result.get("editorial_notes")
         or result.get("verification_gaps")
-        or (
-            entry.get("handoff_evidence") is not None
-            and entry["handoff_evidence"]["status"] != "supported"
-        )
+        or unresolved_action(entry, required_by=result["history"][0])
         or entry["unassessed_frames"]
         or any(f["severity"] == "critical" for f in entry["findings"])
     ):

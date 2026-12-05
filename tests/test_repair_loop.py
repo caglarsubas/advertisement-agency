@@ -538,6 +538,50 @@ def test_new_jump_cannot_move_to_other_frames_for_a_lower_score():
     assert not repair_loop._improves(after, before)
 
 
+@pytest.mark.parametrize("status", ["missing", "unverified", None])
+def test_lower_ratio_cannot_publish_an_unresolved_action(project, monkeypatch, status):
+    client, doc = project
+
+    def review(i):
+        assessment = fixture_review(6 if i == 0 else 0, i)
+        if i == 0 or status is not None:
+            assessment["action_evidence"] = {"status": "missing" if i == 0 else status}
+        return assessment
+
+    stub_workers(monkeypatch, review)
+    jid, url = start(project, action_review="general", max_iterations=1)
+    jobs.run_one(doc["id"], jid)
+    result = client.get(url).json()["result"]
+    assert result["output_iteration"] == 0
+    assert result["stop_reason"] == "iteration_limit"
+
+
+def test_resolved_action_after_inconclusive_baseline_can_publish(project, monkeypatch):
+    client, doc = project
+
+    def review(i):
+        assessment = fixture_review(0, i)
+        assessment["action_evidence"] = {"status": "supported" if i else "unverified"}
+        if not i:
+            assessment["review_hints"] = [
+                dict(
+                    category="action",
+                    severity="major",
+                    start_frame=0,
+                    end_frame=9,
+                    description="Keep the moving object in view throughout the shot.",
+                )
+            ]
+        return assessment
+
+    stub_workers(monkeypatch, review)
+    jid, url = start(project, action_review="general", max_iterations=1)
+    jobs.run_one(doc["id"], jid)
+    result = client.get(url).json()["result"]
+    assert result["stop_reason"] == "action_supported"
+    assert result["output_iteration"] == 1
+
+
 def test_minor_observation_cannot_verify_editor_critical_defect():
     review = fixture_review(4, 0)
     known = dict(

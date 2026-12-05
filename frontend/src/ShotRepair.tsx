@@ -27,6 +27,7 @@ type Iteration = {
   unassessed_ranges?: [number, number][];
   scene_comparison?: { requires_review: boolean; reason: string };
   handoff_evidence?: HandoffEvidence;
+  action_evidence?: { status: "supported" | "missing" | "unverified" };
 };
 type RepairJob = {
   id: string;
@@ -70,6 +71,7 @@ const stopLabels: Record<string, string> = {
   iteration_limit: "Repair limit reached",
   review_inconclusive: "Review inconclusive",
   handoff_supported: "Handoff supported by frame evidence",
+  action_supported: "Requested action supported by frame evidence",
 };
 
 function evidenceUrl(file: string, item: Iteration, finding: Pick<FrameFinding, "start_frame" | "end_frame">) {
@@ -210,6 +212,7 @@ function RepairResults({ job }: { job: RepairJob }) {
             <details className="evidence-row" key={item.iteration}>
               <summary>
                 {takeName(item.iteration)} · {percent(item.mistake_ratio)}
+                {item.action_evidence && " · Requested action " + item.action_evidence.status}
                 {item.handoff_evidence && " · Handoff " + item.handoff_evidence.status}
                 {item.iteration === result.best_iteration &&
                   " · Lowest measured ratio"}
@@ -274,6 +277,7 @@ function RepairResults({ job }: { job: RepairJob }) {
             ? "Starting take retained"
             : "Repair " + result.output_iteration + (result.stop_reason === "handoff_supported"
               ? " shows the required handoff"
+              : result.stop_reason === "action_supported" ? " shows the requested action"
               : " met the measured target")}</strong></p>
           {!!result.output_feedback?.length && (
             <div role="status">

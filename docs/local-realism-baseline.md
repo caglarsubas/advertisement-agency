@@ -36,3 +36,19 @@ On a worker error, inspect the recorded stage and message, resolve the underlyin
 ## Evidence
 
 The manifest pins the briefs, their splits and model configuration. Per-scenario artifacts include the take, its generation metadata and checksum, and frame-level review evidence. A completed checkpoint establishes that the worker processed the scenario. An editor still needs the actual footage and a blinded review to assess whether the requested physical action was credible.
+
+## Rescore a completed v4 baseline
+
+The visual reviewer records the starting state, event and final state with native frame numbers. Visible omissions produce structured findings. Occluded or unreadable actions stay unverified. A repair with an unresolved action cannot replace the retained take even if its measured defect ratio falls.
+
+The rescore worker verifies each original MP4 and both stored receipts against the completed baseline. It reuses the original eight-frame observations and runs the current whole-shot visual review on frames decoded from that MP4. It stores the resulting evidence, video digest and source review digest in a separate study directory.
+
+```sh
+source_dir=data/realism-baseline/2026-12-05-local
+score_dir=data/realism-rescore/2026-12-05-local-v5
+uv run --no-sync --env-file .env.local python scripts/rescore_realism_baseline.py run --source "$source_dir" --output "$score_dir"
+```
+
+Use `status --output "$score_dir"` to inspect progress or `stop --output "$score_dir"` to stop after the current clip. Resume with `resume --source "$source_dir" --output "$score_dir"`. A resumed study verifies the frozen reviewer code, weights and input receipts before evaluating more clips. Run and resume accept `--limit` for a bounded batch.
+
+To measure detection, compare each structured finding with the physical issue in the frozen reference labels. An unrelated alert in the same clip earns no credit for that issue.

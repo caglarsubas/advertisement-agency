@@ -9,6 +9,7 @@ import math
 import os
 import subprocess
 from bisect import bisect_left, bisect_right
+from contextlib import contextmanager
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -20,13 +21,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..providers import _allow, connectors
 from ..providers.assets import _decode
+from .action_review import assess_action, merge_action
 from .grip_review import REVISION as HANDOFF_REVISION, assess_handoff
 from .media_io import _probe
 from .shot_repair import _picture
 from .temporal_stability import contrast_drift_events, temporal_findings
 
 
-REVIEW_REVISION = "shot-frame-review-v4"
+WINDOW_REVISION = "shot-frame-review-v4"
+REVIEW_REVISION = "shot-frame-review-v5"
 MAX_FRAMES = 1200
 WINDOW = 8
 
@@ -461,6 +464,50 @@ def _frame_timing(path, count):
     return timing
 
 
+def _signature(revision, mode, model, digest, region, instruction, handoff):
+    data = [revision, mode, model, digest, region, instruction]
+    if handoff:
+        data.append(HANDOFF_REVISION)
+    return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
+
+
+@contextmanager
+def _decoded_frames(path, stream):
+    with TemporaryDirectory(prefix="studio-frame-review-") as directory:
+        root = Path(directory)
+        _decode(
+            path,
+            [
+                "-map",
+                "0:v:0",
+                "-an",
+                "-vf",
+                "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
+                "-fps_mode",
+                "passthrough",
+                "-frames:v",
+                str(MAX_FRAMES + 1),
+                "-q:v",
+                "2",
+                str(root / "%06d.jpg"),
+            ],
+            subprocess.DEVNULL,
+            timeout=120,
+        )
+        frames = sorted(root.glob("*.jpg"))
+        count = len(frames)
+        if not 1 <= count <= MAX_FRAMES:
+            raise ValueError(
+                f"Frame review accepts a single shot of 1 to {MAX_FRAMES} frames."
+            )
+        declared = stream.get("nb_frames")
+        if declared and str(declared).isdigit() and int(declared) != count:
+            raise ValueError(
+                "Decoded frame count differs from the stream's declared frame count."
+            )
+        yield frames
+
+
 def review_frames(
     path: Path,
     *,
@@ -502,48 +549,16 @@ def review_frames(
     if not stream:
         raise ValueError("A video stream is required for frame review.")
     model, digest = _vision_model() if mode == "visual" else (None, None)
-    signature_data = [REVIEW_REVISION, mode, model, digest, region, instruction]
-    if review_handoff:
-        signature_data.append(HANDOFF_REVISION)
-    signature = hashlib.sha256(
-        json.dumps(signature_data, separators=(",", ":")).encode()
-    ).hexdigest()
+    signature = _signature(
+        REVIEW_REVISION, mode, model, digest, region, instruction, review_handoff
+    )
 
     uncertain = set()
     windows = []
     handoff = None
-    with TemporaryDirectory(prefix="studio-frame-review-") as directory:
-        root = Path(directory)
-        _decode(
-            path,
-            [
-                "-map",
-                "0:v:0",
-                "-an",
-                "-vf",
-                "scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease",
-                "-fps_mode",
-                "passthrough",
-                "-frames:v",
-                str(MAX_FRAMES + 1),
-                "-q:v",
-                "2",
-                str(root / "%06d.jpg"),
-            ],
-            subprocess.DEVNULL,
-            timeout=120,
-        )
-        frames = sorted(root.glob("*.jpg"))
+    action = None
+    with _decoded_frames(path, stream) as frames:
         count = len(frames)
-        if not 1 <= count <= MAX_FRAMES:
-            raise ValueError(
-                f"Frame review accepts a single shot of 1 to {MAX_FRAMES} frames."
-            )
-        declared = stream.get("nb_frames")
-        if declared and str(declared).isdigit() and int(declared) != count:
-            raise ValueError(
-                "Decoded frame count differs from the stream's declared frame count."
-            )
         timing = _frame_timing(path, count)
         scene_signature = _scene_signature(frames)
         findings, picture_hash, hints, exact_repeats = _technical(
@@ -621,6 +636,11 @@ def review_frames(
                     )
                 )
 
+        if mode == "visual" and instruction.strip():
+            if check_active:
+                check_active()
+            action = assess_action(frames, instruction, windows, model, exact_repeats)
+
     if windows and all(w["verdict"] == "unassessed" for w in windows):
         raise InvalidWindow(
             "The visual reviewer returned an invalid assessment for every frame window."
@@ -629,7 +649,7 @@ def review_frames(
     affected = {
         i for f in findings for i in range(f["start_frame"], f["end_frame"] + 1)
     }
-    return {
+    assessment = {
         "frame_count": count,
         **timing,
         "width": stream["width"],
@@ -652,3 +672,77 @@ def review_frames(
         "unassessed_ranges": _runs(uncertain),
         "windows": windows,
     }
+    return merge_action(assessment, action) if action is not None else assessment
+
+
+def rescore_saved_review(
+    path: Path, prior: dict, *, expected_video_sha256: str
+) -> dict:
+    """Reuse verified v4 local windows and run the production whole-shot reviewer on the pixels."""
+    path = Path(path).resolve(strict=True)
+    with path.open("rb") as source:
+        video_hash = hashlib.file_digest(source, "sha256").hexdigest()
+    if video_hash != expected_video_sha256:
+        raise ValueError("Saved review video hash differs from the supplied video.")
+    if (
+        prior.get("mode") != "visual"
+        or not prior.get("visual_reviewed")
+        or prior.get("revision") != WINDOW_REVISION
+        or prior.get("window_frames") != WINDOW
+    ):
+        raise ValueError("A completed, compatible v4 visual window review is required.")
+    instruction = prior.get("review_instruction")
+    if (
+        not isinstance(instruction, str)
+        or not instruction.strip()
+        or len(instruction) > 16000
+    ):
+        raise ValueError(
+            "Saved visual review requires its original, non-empty shot direction."
+        )
+    model, digest = _vision_model()
+    if (model, digest) != (prior.get("model"), prior.get("model_digest")):
+        raise ValueError(
+            "Active reviewer weights differ from the saved window reviewer."
+        )
+    region = prior.get("region")
+    handoff = prior.get("handoff_evidence")
+    if handoff is not None and handoff.get("revision") != HANDOFF_REVISION:
+        raise ValueError("The saved handoff review uses another revision.")
+    args = ("visual", model, digest, region, instruction, handoff is not None)
+    if _signature(WINDOW_REVISION, *args) != prior.get("review_signature"):
+        raise ValueError("Saved review direction or window configuration changed.")
+    stream = next(
+        (s for s in _probe(path)["streams"] if s["codec_type"] == "video"), None
+    )
+    if not stream:
+        raise ValueError("A video stream is required for whole-shot review.")
+    with _decoded_frames(path, stream) as frames:
+        count = len(frames)
+        timing = _frame_timing(path, count)
+        windows = prior["windows"]
+        covered = [(w["start_frame"], w["end_frame"]) for w in windows]
+        if covered != [
+            (i, min(count - 1, i + WINDOW - 1)) for i in range(0, count, WINDOW)
+        ]:
+            raise ValueError("Saved frame windows do not cover the delivered video.")
+        _, picture_hash, _, repeated = _technical(
+            frames, timing["fps"], check_blends=True, region=region, timing=timing
+        )
+        if (
+            picture_hash != prior["picture_sha256"]
+            or count != prior["frame_count"]
+            or timing["timing_signature"] != prior["timing_signature"]
+        ):
+            raise ValueError(
+                "The original and current decoded raster or timeline differs."
+            )
+        action = assess_action(frames, instruction, windows, model, repeated)
+    base = dict(
+        prior,
+        revision=REVIEW_REVISION,
+        review_signature=_signature(REVIEW_REVISION, *args),
+        reused_window_signature=prior["review_signature"],
+        window_revision=WINDOW_REVISION,
+    )
+    return merge_action(base, action)
