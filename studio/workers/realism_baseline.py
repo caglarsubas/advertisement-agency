@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from ..ingredients import describes_handoff
-from . import frame_review, inference, mac_motion
+from . import frame_review, inference, mac_motion, tracked_review
 
 
 DURATION_SECONDS = 5
@@ -76,8 +76,28 @@ def configuration() -> dict:
             "revision": frame_review.REVIEW_REVISION,
             "handoff_revision": frame_review.HANDOFF_REVISION,
             "window_frames": frame_review.WINDOW,
+            **_cup_tracking_profile(),
         },
     }
+
+
+def _cup_tracking_profile(evidence=None):
+    if not tracked_review.tracking_enabled():
+        return {}
+    if evidence and "tracks" in evidence:
+        return {
+            "cup_tracking_profile": [
+                evidence["revision"],
+                evidence["tracks"]["configuration"],
+            ]
+        }
+    from .handoff_events import REVISION
+    from .handoff_tracking import tracking_configuration
+
+    profile = tracking_configuration()
+    if not profile["available"]:
+        raise ValueError("The enabled cup tracking worker is unavailable.")
+    return {"cup_tracking_profile": [REVISION, profile]}
 
 
 def generate(case: dict, destination: Path, seed: int) -> dict:
@@ -135,9 +155,8 @@ def review(case: dict, path: Path) -> dict:
         **assessment,
         "provider": "ollama",
         "window_frames": frame_review.WINDOW,
-        "handoff_revision": assessment["handoff_evidence"]["revision"]
-        if handoff
-        else frame_review.HANDOFF_REVISION,
+        "handoff_revision": frame_review.HANDOFF_REVISION,
+        **_cup_tracking_profile(assessment.get("handoff_evidence")),
         "review_instruction": instruction,
         "editor_acceptance": None,
     }

@@ -549,3 +549,56 @@ def test_whole_shot_transition_pairs_and_unreadable_evidence_are_separate(
     transition["later_frame"] = 10
     bad = action_review.assess_action(frames, "Watch the transfer.", [], "model", set())
     assert bad["status"] == "unverified" and bad["error"] and not bad["findings"]
+
+
+def test_provisioned_cup_review_uses_native_tracker_and_retains_general_evidence(
+    clip, monkeypatch
+):
+    path = clip(range(30, 38))
+    monkeypatch.setenv("STUDIO_TRACK_CUP_HANDOFF", "1")
+    monkeypatch.setattr(frame_review, "_vision_model", lambda: ("vision", "weights"))
+    monkeypatch.setattr(
+        frame_review,
+        "_visual_window",
+        lambda *args: frame_review.WindowReport(
+            verdict="clear",
+            observation="The camera is steady.",
+            uncertain_frames=[],
+            findings=[],
+        ),
+    )
+    monkeypatch.setattr(
+        frame_review,
+        "assess_action",
+        lambda *args: dict(status="supported", findings=[]),
+    )
+    visits = []
+
+    def tracked(source, *, check_active=None):
+        visits.append(source)
+        return dict(
+            status="contradicted",
+            revision="event-fixture",
+            direction="Show the receiver opening a grip.",
+            tracks={"frame_count": 8, "configuration": {"model": "fixture"}},
+            findings=[
+                dict(
+                    category="action",
+                    severity="major",
+                    start_frame=1,
+                    end_frame=4,
+                    evidence_frames=[1, 4],
+                    description="Grip formation is absent.",
+                )
+            ],
+        )
+
+    monkeypatch.setattr(frame_review.tracked_review, "review_tracked_handoff", tracked)
+    result = frame_review.review_frames(
+        path, instruction="A barista passes a cup to a customer.", review_handoff=True
+    )
+    assert visits == [path]
+    assert result["action_evidence"]["status"] == "supported"
+    assert result["handoff_evidence"]["status"] == "contradicted"
+    assert result["affected_frames"] == 2
+    assert result["review_hints"][-1]["origin"] == "tracked_handoff"
