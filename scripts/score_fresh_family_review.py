@@ -197,6 +197,11 @@ def compare(project, prior, fresh, output):
                 reference_frames=ref["reference_frames"],
                 primary_observation=ref["primary_observation"],
                 finding_index=index,
+                finding_origin=(
+                    cited.get("origin") or cited.get("detector") or "visual_window"
+                )
+                if cited
+                else "",
                 witness=decision.get("witness"),
                 finding_description=cited["description"] if cited else "",
                 adjudication=decision["rationale"],
@@ -220,9 +225,11 @@ def compare(project, prior, fresh, output):
             )
         )
     groups = []
-    for field in ("family", "split", "prior_miss_mechanism"):
+    for field in ("family", "split", "reference", "prior_miss_mechanism"):
         for name in dict.fromkeys(row[field] for row in rows):
-            if not name:
+            if not name or (
+                field == "reference" and name in {"Unclear", "Cue supported"}
+            ):
                 continue
             groups.append(
                 aggregate(field, name, [row for row in rows if row[field] == name])
@@ -256,6 +263,9 @@ def compare(project, prior, fresh, output):
         opacity_proposals=sum(r["opacity_proposals"] for r in rows),
         opacity_findings=sum(r["opacity_findings"] for r in rows),
         all_family_verdicts=dict(Counter(r["family_status"] for r in rows)),
+        witness_origins_for_recoveries=dict(
+            Counter(r["finding_origin"] for r in rows if r["change"] == "recovered")
+        ),
         unmatched_family_verdicts=dict(
             Counter(
                 r["family_status"]
@@ -290,7 +300,7 @@ def render(out, metrics, groups, rows):
         f"<p><b>{metrics['fresh_matches']} of {metrics['documented_failures']} documented failures caught across {metrics['clips']} original clips.</b> {metrics['recovered']} previously missed findings recovered. {metrics['regressed']} previous detections lost. {metrics['remaining']} still lack a matching diagnosis.</p>",
         '<p><a href="paired-scenarios.csv">Paired case scores</a> · <a href="miss-analysis.html">Original 43 misses and source frames</a> · <a href="evaluation-protocol.json">Frozen criteria</a> · <a href="adjudications.json">Case decisions</a></p>',
         "<p>The benchmark was inspected during development. The primary issues come from the original AI-assisted visual audit. The 64 ambiguous cases remain outside the failure denominator.</p>",
-        "<table><thead><tr><th>Family or split</th><th>Failures</th><th>Previous</th><th>Fresh</th><th>Gained</th><th>Lost</th><th>Remaining</th></tr></thead><tbody>",
+        "<table><thead><tr><th>Family, split or failure pattern</th><th>Failures</th><th>Previous</th><th>Fresh</th><th>Gained</th><th>Lost</th><th>Remaining</th></tr></thead><tbody>",
     ]
     for row in groups:
         content.append(
@@ -310,6 +320,31 @@ def render(out, metrics, groups, rows):
             + "</tr>"
         )
     content.append("</tbody></table>")
+    unresolved = metrics["unclear_family_verdicts"]
+    content.append(
+        f"<p>The fresh run inspected {metrics['native_frames']:,} native frames across {metrics['visual_windows']:,} windows. "
+        f"{metrics['unassessed_windows']} windows remained unassessed. "
+        f"On {sum(unresolved.values())} cues the reference could not resolve, the family comparison called "
+        f"{unresolved.get('missing', 0)} missing and {unresolved.get('supported', 0)} supported, "
+        f"and withheld on {unresolved.get('unverified', 0)}. "
+        f"{metrics['known_supported_cue_rejections']} of {metrics['known_supported']} supported cues were falsely rejected.</p>"
+    )
+    if (out / "changed-decisive-frames.jpg").exists():
+        content.append(
+            '<p><a href="changed-decisive-frames.jpg">Decisive frames for five outcomes</a> · <a href="changed-frames-provenance.json">Source frame hashes and crop coordinates</a></p>'
+        )
+    if (out / "counterfactuals/results.json").exists():
+        content.append(
+            '<p><a href="counterfactuals/results.json">Separate real-film direction controls</a> · <a href="counterfactuals/pairs.jpg">Inspect control frames</a></p>'
+        )
+    if (out / "specificity/index.html").exists():
+        content.append(
+            '<p><a href="specificity/index.html">Specificity check on ten originally ambiguous clips</a></p>'
+        )
+    if (out / "examples-of-overclaim.json").exists():
+        content.append(
+            '<p><a href="examples-of-overclaim.json">Examples of unsupported claims in fresh reviews</a></p>'
+        )
     for change in (
         "recovered",
         "regressed",
